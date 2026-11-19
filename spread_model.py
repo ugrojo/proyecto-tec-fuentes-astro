@@ -19,6 +19,7 @@ Writes output/<name>_stargal.fits (SE++ catalog + spread_model, spreaderr_model,
 the matched classic SPREAD_MODEL/CLASS_STAR/MU_) and output/<name>_stargal.png (diagnostics).
 """
 import argparse
+import os
 import time
 from pathlib import Path
 
@@ -70,6 +71,24 @@ def window_size(cat, psf: PSFExModel):
     return np.minimum(n, MAX_WINDOW)
 
 
+def windows(data, variance, good, ix, iy, n):
+    """(b, n, n) pixels, variance and usable-pixel mask of the circle of diameter n centered on each
+    (ix, iy); 0 outside it, off the image and on bad pixels."""
+    ny, nx = data.shape
+    off = np.arange(n) - n // 2
+    gy, gx = iy[:, None] + off, ix[:, None] + off
+    rows = np.clip(gy, 0, ny - 1)[:, :, None]
+    cols = np.clip(gx, 0, nx - 1)[:, None, :]
+    valid = ((off[:, None] ** 2 + off[None, :] ** 2 < (n / 2) ** 2)
+             & ((gy >= 0) & (gy < ny))[:, :, None] & ((gx >= 0) & (gx < nx))[:, None, :] & good[rows, cols])
+    return np.where(valid, data[rows, cols], 0.0), np.where(valid, variance[rows, cols], 0.0), valid
+
+
+def dot(a, b):
+    """Per-source sum of a * b over the last two axes."""
+    return np.einsum("...ji,...ji->...", a, b)
+
+
 def spread_batch(raster, stamp, sig2, valid, fx, fy, exp_scale, iterations=10, max_shift=2.0, max_step=1.0,
                  tol=1e-3):
     """SPREAD_MODEL for a batch of sources sharing one odd window size n.
@@ -77,23 +96,36 @@ def spread_batch(raster, stamp, sig2, valid, fx, fy, exp_scale, iterations=10, m
     raster: (b, s, s) PSF at each source; stamp, sig2, valid: (b, n, n) background-subtracted pixels,
     variance and window mask; fx, fy: sub-pixel offset of each source from the window center.
     The point-source position fit is a Newton maximization of (phi.t)^2/(phi.phi), with exact
-    derivatives of the shifted PSF taken in Fourier space (d/dfx <-> -2*pi*i*kx).
+    derivatives of the shifted PSF taken in Fourier space (d/dfx <-> -2*pi*i*kx). Dot products with a
+    derivative image f_k = irfft(S * M_k) * mask are taken in Fourier space too (Parseval, odd n):
+    sum(f_k * u) = Re sum(c * S * M_k * conj(rfft(u))) / n^2 for a masked u, with c = 1 on the kx = 0
+    column and 2 elsewhere, so only the PSF and its first derivatives go back to pixel space.
     """
     b, n = len(raster), stamp.shape[-1]
     pad = (n - raster.shape[-1]) // 2
     pk = np.fft.rfft2(np.pad(raster, ((0, 0), (pad, pad), (pad, pad))))
     kx, ky = np.fft.rfftfreq(n), np.fft.fftfreq(n)
-    dx, dy = -2j * np.pi * kx[None, :], -2j * np.pi * ky[:, None]
+    dx, dy = -2j * np.pi * kx, -2j * np.pi * ky
     expo = (1.0 + (2 * np.pi * exp_scale) ** 2 * (ky[:, None] ** 2 + kx[None, :] ** 2)) ** -1.5
+    derivatives = np.stack(np.broadcast_arrays(np.ones_like(expo), dx[None, :], dy[:, None])).astype(complex)
+    parseval = np.where(kx == 0, 1.0, 2.0) / n**2
+    mx = np.stack([parseval, parseval * dx, parseval * dx**2])
+    my = np.stack([np.ones_like(dy), dy, dy**2])
     w = valid.astype(np.float64)
     t = stamp * w
+    t_hat = np.fft.rfft2(t)
 
-    def shifted(idx, px, py, multipliers):
-        """Shifted PSF (times Fourier multipliers) on the window, zeroed outside the mask."""
-        ramp = np.exp(-2j * np.pi * ky[None, :, None] * py[:, None, None]) \
-            * np.exp(-2j * np.pi * kx[None, None, :] * px[:, None, None])
-        sk = (pk[idx] * ramp)[:, None]
-        return np.fft.irfft2(sk * np.stack(np.broadcast_arrays(*multipliers)), s=(n, n)) * w[idx, None]
+    def spectra(idx, px, py, multipliers):
+        """(len(idx), m, n, n // 2 + 1): rfft2 of the PSF shifted by (px, py), times each multiplier."""
+        shifted = (pk[idx] * np.exp(-2j * np.pi * ky[None, :] * py[:, None])[:, :, None]
+                   * np.exp(-2j * np.pi * kx[None, :] * px[:, None])[:, None, :])
+        return shifted[:, None] * multipliers
+
+    def contract(s, v):
+        """(q, 6): Re sum(s * conj(v) * parseval * M_k) for M = 1, dx, dy, dx^2, dy^2, dx dy."""
+        u = np.einsum("qji,ai->qja", s * np.conj(v), mx)
+        m = np.einsum("qja,bj->qab", u, my).real
+        return np.stack([m[:, 0, 0], m[:, 1, 0], m[:, 0, 1], m[:, 2, 0], m[:, 0, 2], m[:, 1, 1]], -1)
 
     px, py = fx.astype(np.float64), fy.astype(np.float64)
     active = np.ones(b, bool)
@@ -101,12 +133,11 @@ def spread_batch(raster, stamp, sig2, valid, fx, fy, exp_scale, iterations=10, m
         idx = np.flatnonzero(active)
         if not idx.size:
             break
-        f = shifted(idx, px[idx], py[idx], [np.ones_like(expo), dx, dy, dx * dx, dy * dy, dx * dy])
-        a = np.einsum("bkij,bij->bk", f, t[idx])
-        p = np.einsum("bij,bkij->bk", f[:, 0], f)
-        xx = np.einsum("bij,bij->b", f[:, 1], f[:, 1])
-        yy = np.einsum("bij,bij->b", f[:, 2], f[:, 2])
-        xy = np.einsum("bij,bij->b", f[:, 1], f[:, 2])
+        sk = spectra(idx, px[idx], py[idx], derivatives)
+        f = np.fft.irfft2(sk, s=(n, n)) * w[idx][:, None]
+        xx, yy, xy = dot(f[:, 1], f[:, 1]), dot(f[:, 2], f[:, 2]), dot(f[:, 1], f[:, 2])
+        a = contract(sk[:, 0], t_hat[idx])
+        p = contract(sk[:, 0], np.fft.rfft2(f[:, 0]))
 
         A, B = a[:, 0], p[:, 0]
         Ai = np.stack([a[:, 1], a[:, 2]], -1)
@@ -143,12 +174,11 @@ def spread_batch(raster, stamp, sig2, valid, fx, fy, exp_scale, iterations=10, m
         px[idx[ok]], py[idx[ok]] = nx_[ok], ny_[ok]
         active[idx[~ok | (moved < tol)]] = False
 
-    phi, gm = np.moveaxis(shifted(np.arange(b), px, py, [np.ones_like(expo), expo]), 1, 0)
-    pt, gt = np.einsum("bij,bij->b", phi, t), np.einsum("bij,bij->b", gm, t)
-    pp, gp = np.einsum("bij,bij->b", phi, phi), np.einsum("bij,bij->b", gm, phi)
-    pp2 = np.einsum("bij,bij,bij->b", phi, phi, sig2)
-    gg2 = np.einsum("bij,bij,bij->b", gm, gm, sig2)
-    gp2 = np.einsum("bij,bij,bij->b", gm, phi, sig2)
+    f = np.fft.irfft2(spectra(np.arange(b), px, py, np.stack([np.ones_like(expo), expo]).astype(complex)), s=(n, n))
+    phi, gm = f[:, 0] * w, f[:, 1] * w
+    phi_s, gm_s = phi * sig2, gm * sig2
+    pt, gt, pp, gp = dot(phi, t), dot(gm, t), dot(phi, phi), dot(gm, phi)
+    pp2, gg2, gp2 = dot(phi_s, phi), dot(gm_s, gm), dot(gm_s, phi)
     with np.errstate(divide="ignore", invalid="ignore"):
         spread = np.where(pt > 0, gt / pt - gp / pp, np.nan)
         err2 = gg2 * pt**2 + pp2 * gt**2 - 2 * gp2 * pt * gt
@@ -156,53 +186,43 @@ def spread_batch(raster, stamp, sig2, valid, fx, fy, exp_scale, iterations=10, m
     return spread, spread_err, px, py
 
 
-def _spread_batch_star(args):
-    return spread_batch(*args)
-
-
 def spread_model(image, background, variance, cat, psf: PSFExModel, good=None, jobs=None,
-                 pixels_per_batch=2_000_000):
+                 pixels_per_batch=120_000):
     """good: optional boolean map of usable pixels (weight > 0); bad pixels are left out of the fit,
-    as SExtractor does for zero-weight pixels."""
+    as SExtractor does for zero-weight pixels. jobs: threads (numpy's FFTs and einsums release the GIL);
+    default one per physical core, since hyperthreads only compete for memory bandwidth."""
     x = np.asarray(cat["pixel_centroid_x"], dtype=np.float64)
     y = np.asarray(cat["pixel_centroid_y"], dtype=np.float64)
     ix, iy = np.round(x - 1).astype(int), np.round(y - 1).astype(int)
     sizes = window_size(cat, psf)
-    data = image - background
-    ny, nx = image.shape
+    data = np.ascontiguousarray(image - background, dtype=np.float64)
+    var = np.ascontiguousarray(variance, dtype=np.float64)
+    usable = np.ones(image.shape, bool) if good is None else np.ascontiguousarray(good, dtype=bool)
     exp_scale = CLASSIC_SCALE_FACTOR * psf.fwhm / 16.0
 
-    tasks, order = [], []
+    def run(task):
+        n, chunk = task
+        stamp, sig2, valid = windows(data, var, usable, ix[chunk], iy[chunk], n)
+        return spread_batch(psf.at(x[chunk], y[chunk]), stamp, sig2, valid,
+                            (x[chunk] - 1) - ix[chunk], (y[chunk] - 1) - iy[chunk], exp_scale)
+
+    tasks = []
     for n in np.unique(sizes):
         members = np.flatnonzero(sizes == n)
-        h = n // 2
-        yy, xx = np.mgrid[-h:h + 1, -h:h + 1]
-        circle = xx**2 + yy**2 < (n / 2) ** 2
-        for chunk in np.array_split(members, -(-len(members) * n * n // pixels_per_batch)):
-            gx, gy = ix[chunk, None, None] + xx, iy[chunk, None, None] + yy
-            valid = circle & (gx >= 0) & (gx < nx) & (gy >= 0) & (gy < ny)
-            gx, gy = np.clip(gx, 0, nx - 1), np.clip(gy, 0, ny - 1)
-            if good is not None:
-                valid &= good[gy, gx]
-            stamp = np.where(valid, data[gy, gx], 0.0)
-            sig2 = np.where(valid, variance[gy, gx], 0.0)
-            tasks.append((psf.at(x[chunk], y[chunk]), stamp, sig2, valid,
-                          (x[chunk] - 1) - ix[chunk], (y[chunk] - 1) - iy[chunk], exp_scale))
-            order.append(chunk)
+        tasks += [(n, chunk) for chunk in np.array_split(members, -(-len(members) * n * n // pixels_per_batch))]
+    tasks.sort(key=lambda task: -len(task[1]) * task[0] ** 2)
 
     if jobs == 1:
-        results = map(_spread_batch_star, tasks)
+        results = map(run, tasks)
     else:
-        from concurrent.futures import ProcessPoolExecutor
-        pool = ProcessPoolExecutor(max_workers=jobs)
-        results = pool.map(_spread_batch_star, tasks)
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=jobs or max(1, (os.cpu_count() or 2) // 2)) as pool:
+            results = list(pool.map(run, tasks))
 
     spread = np.full(len(cat), np.nan)
     spread_err = np.full(len(cat), np.nan)
-    for chunk, (s, e, _, _) in zip(order, results):
+    for (_, chunk), (s, e, _, _) in zip(tasks, results):
         spread[chunk], spread_err[chunk] = s, e
-    if jobs != 1:
-        pool.shutdown()
     return spread, spread_err
 
 
@@ -269,28 +289,26 @@ def plot(t: Table, name: str, path: Path):
     plt.close(fig)
 
 
-def measure(t, im, output: Path, psf: PSFExModel, nnw: NeuralNetwork, detect_thresh, jobs=None):
-    """Add spread_model, spreaderr_model, extended_class, class_star and mu_* to the SE++ catalog t of image im.
+def measure(t, im, output: Path, psf: PSFExModel, nnw: NeuralNetwork, detect_thresh, jobs=None, spread_for=None):
+    """Add class_star, mu_*, spread_model, spreaderr_model and extended_class to the SE++ catalog t of image im.
 
-    Reads the SE++ background, variance and segmentation maps of im from output. Returns the analysis
-    threshold (image units) and the wall-clock seconds of each step, for timing comparisons.
+    Reads the SE++ background, variance and segmentation maps of im from output. spread_for: optional
+    function of t (with class_star and mu_* already set) returning the sources to measure SPREAD_MODEL for;
+    the others get NaN and extended_class -1. Returns the analysis threshold (image units) and the
+    wall-clock seconds of each step, for timing comparisons.
     """
     name = im.name
+    start = time.perf_counter()
     image, pixel_scale = im.data(), im.pixel_scale
     weight = im.weight()
     good = None if weight is None else weight > 0
     bkg = fits.getdata(output / f"{name}_bkg.fits")
     var = fits.getdata(output / f"{name}_var.fits")
-    seconds = {}
-
-    start = time.perf_counter()
-    t["spread_model"], t["spreaderr_model"] = spread_model(image, bkg, var, t, psf, good, jobs=jobs)
-    t["extended_class"] = extended_class(t["spread_model"], t["spreaderr_model"])
-    seconds["spread_model"] = time.perf_counter() - start
+    seg = fits.getdata(output / f"{name}_seg.fits")
+    seconds = {"read": time.perf_counter() - start}
 
     # SExtractor's analysis threshold uses the global background noise, not the local map.
     thresh = detect_thresh * float(np.sqrt(np.median(var if good is None else var[good])))
-    seg = fits.getdata(output / f"{name}_seg.fits")
     start = time.perf_counter()
     data = image - bkg if good is None else np.where(good, image - bkg, -np.inf)
     peak, iso = isophotal_inputs(data, seg, np.asarray(t["detection_id"]), thresh)
@@ -308,6 +326,15 @@ def measure(t, im, output: Path, psf: PSFExModel, nnw: NeuralNetwork, detect_thr
         np.asarray(t["auto_mag"]), t["mu_max"], t["mu_threshold"], detect_thresh, saturated)
     seconds["mu_max"] = time.perf_counter() - start
     t.meta.update(MULOCUS=mu_locus, MUSCATT=mu_scatter, DETTHR=detect_thresh)
+
+    t["spread_model"], t["spreaderr_model"] = np.full(len(t), np.nan), np.full(len(t), np.nan)
+    t["extended_class"] = np.full(len(t), -1)
+    sel = np.ones(len(t), bool) if spread_for is None else np.asarray(spread_for(t), bool)
+    start = time.perf_counter()
+    if sel.any():
+        t["spread_model"][sel], t["spreaderr_model"][sel] = spread_model(image, bkg, var, t[sel], psf, good, jobs=jobs)
+    t["extended_class"] = extended_class(t["spread_model"], t["spreaderr_model"])
+    seconds["spread_model"] = time.perf_counter() - start
     return thresh, seconds
 
 
@@ -315,7 +342,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--samples", type=Path, default=Path("samples"))
     parser.add_argument("--output", type=Path, default=Path("output"))
-    parser.add_argument("--jobs", type=int, default=None, help="worker processes (default: all CPUs)")
+    parser.add_argument("--jobs", type=int, default=None, help="SPREAD_MODEL threads (default: physical cores)")
     parser.add_argument("--detect-thresh", type=float, default=1.5,
                         help="SE++ detection threshold in sigma (CLASS_STAR isophotes start there)")
     parser.add_argument("--only", default="", help="only process images whose name starts with this")

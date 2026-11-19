@@ -1,3 +1,4 @@
+# TODO: Is there a foundation model we can use and fine tune for this?
 """SExtractor's CLASS_STAR (stellarity index) for SourceXtractor++ catalogs.
 
 Re-implements SExtractor's neural-network star/galaxy classifier (analyse.c and neurro.c in

@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Star/galaxy separation on top of the SourceXtractor++ catalogs (run ./run_sourcextractor.sh first):
 #   PSFEx PSF per image + classic SExtractor reference (config/psf_pipeline.sh), then
-#   SExtractor-style SPREAD_MODEL, CLASS_STAR and MU_ for every SE++ source (spread_model.py).
+#   SExtractor-style SPREAD_MODEL, CLASS_STAR and MU_ for every SE++ source (spread_model.py), then
+#   once the classifier is trained (run_cnn_comparison.sh), object_type (point_source / spread_source /
+#   undefined) in every SE++ catalog output/<name>_cat.fits (combined.py cascade).
 set -euo pipefail
 
 cd "$(dirname "$0")"
@@ -23,3 +25,9 @@ xargs -r -P "$JOBS" -I{} docker run --rm --platform linux/amd64 "${AS_USER[@]}" 
   bash config/psf_pipeline.sh {}
 
 docker run --rm "${AS_USER[@]}" -v "$PWD:/work" -w /work "$PY_IMAGE" python spread_model.py "$@"
+
+if [[ -f output/cnn/combined.pkl ]]; then
+  docker run --rm "${AS_USER[@]}" -v "$PWD:/work" -w /work "$PY_IMAGE" python -W ignore combined.py cascade
+else
+  echo "no output/cnn/combined.pkl: run ./run_cnn_comparison.sh to train the classifier and add object_type to the catalogs"
+fi

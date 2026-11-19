@@ -8,7 +8,8 @@
 
 The CNN never sees real labels, so the real-source scores are out-of-sample on all CCDs. Methods:
 SPREAD_MODEL point source = EXTENDED_CLASS 0-1, CLASS_STAR >= 0.5, MU_MAX mu_class 0, rule = SPREAD_MODEL
-with MU_MAX for saturated sources, CNN p(star) >= 0.5.
+with MU_MAX for saturated sources, CNN p(star) >= 0.5, and, when output/cnn/combined_calls.npz exists
+(combined.py), combined / combined fast / cascade class 0.
 """
 import argparse
 import json
@@ -27,7 +28,7 @@ TEST_IMAGES = ("SUPA0155974p_ccd8", "SUPA0155974p_ccd9")
 MAG_BINS = [(19, 21), (21, 22), (22, 23), (23, 24), (24, 25)]
 REAL_MAG_BINS = [(14, 21), (21, 22), (22, 23), (23, 24.5)]
 METHOD_COLORS = {"CNN": "k", "SPREAD_MODEL": "tab:blue", "CLASS_STAR": "tab:orange", "MU_MAX": "tab:green",
-                 "rule": "tab:purple"}
+                 "rule": "tab:purple", "combined": "tab:red", "combined fast": "tab:brown", "cascade": "tab:pink"}
 
 
 def conv(cin, cout):
@@ -138,13 +139,15 @@ def auc(score, positive):
     return float((ranks[positive].sum() - n_pos * (n_pos + 1) / 2) / (n_pos * n_neg)) if n_pos and n_neg else np.nan
 
 
-def method_calls(d, p_star):
-    """Per method: (point-source call, defined mask, continuous star score)."""
+def method_calls(d, p_star, combined=None):
+    """Per method: (point-source call, defined mask, continuous star score).
+
+    combined: optional {name: (class, p_star)} from combined.py (class 0 point, 1 extended, -1 undefined)."""
     ec, cs, mc = d["extended_class"], d["class_star"], d["mu_class"]
     sat = d["saturated"]
     spread_point = (ec >= 0) & (ec <= 1)
     mu_point = mc == 0
-    return {
+    out = {
         "CNN": (p_star >= 0.5, np.isfinite(p_star), p_star),
         "SPREAD_MODEL": (spread_point, ec >= 0, -d["spread_model"]),
         "CLASS_STAR": (cs >= 0.5, np.isfinite(cs), cs),
@@ -152,6 +155,26 @@ def method_calls(d, p_star):
         "rule": (np.where(sat, mu_point, spread_point), np.where(sat, mc >= 0, ec >= 0),
                  np.where(sat, -d["mu_locus_offset"], -d["spread_model"])),
     }
+    for name, (cls, p) in (combined or {}).items():
+        out[name] = (cls == 0, cls >= 0, p)
+    return out
+
+
+def load_combined(output: Path, test, real):
+    """combined.py calls for the injected test sources and the real sources, the tree ms per source and
+    the fraction of real sources the cascade measures SPREAD_MODEL for; or (None, None, None, None)."""
+    path = output / "cnn" / "combined_calls.npz"
+    if not path.exists():
+        return None, None, None, None
+    c = np.load(path)
+    if not np.array_equal(c["real_source_id"], real["source_id"]) or len(c["injected_full_class"]) != len(test) \
+            or "real_cascade_class" not in c:
+        raise SystemExit(f"{path} is out of date with the cnn datasets; rerun combined.py predict")
+    names = {"full": "combined", "fast": "combined fast", "cascade": "cascade"}
+    inj = {names[k]: (c[f"injected_{k}_class"][test], c[f"injected_{k}_p_star"][test]) for k in names}
+    rl = {names[k]: (c[f"real_{k}_class"], c[f"real_{k}_p_star"]) for k in names}
+    ms = {names[k]: float(c[f"{k}_ms_per_source"]) for k in names}
+    return inj, rl, ms, float(np.mean(c["real_cascade_measured"]))
 
 
 def score_table(label, mag, calls, bins, select):
@@ -223,8 +246,10 @@ def plot(results, path):
     timing = results["timing_ms_per_source"]
     labels, values, colors = [], [], []
     for name, color in [("CNN (cutouts + inference)", "k"), ("SPREAD_MODEL", "tab:blue"),
-                        ("CLASS_STAR", "tab:orange"), ("MU_MAX", "tab:green")]:
-        for jobs, ms in timing[name].items():
+                        ("CLASS_STAR", "tab:orange"), ("MU_MAX", "tab:green"),
+                        ("combined", METHOD_COLORS["combined"]), ("combined fast", METHOD_COLORS["combined fast"]),
+                        ("cascade", METHOD_COLORS["cascade"])]:
+        for jobs, ms in timing.get(name, {}).items():
             labels.append(f"{name}\n{jobs} CPU")
             values.append(ms)
             colors.append(color)
@@ -250,18 +275,20 @@ def compare(args):
     torch.set_num_threads(args.threads)
 
     inj, _ = load_injected(args.output)
+    real = dict(np.load(args.output / "cnn" / "real.npz"))
     test = np.isin(inj["image"], TEST_IMAGES)
+    comb_inj, comb_real, comb_ms, cascade_fraction = load_combined(args.output, test, real)
     inj = {k: v[test] for k, v in inj.items()}
     p_inj = predict(model, inj["stamps"])
-    inj_table = score_table(inj["label"], inj["auto_mag"], method_calls(inj, p_inj), MAG_BINS + [(19, 25)],
+    inj_table = score_table(inj["label"], inj["auto_mag"], method_calls(inj, p_inj, comb_inj), MAG_BINS + [(19, 25)],
                             np.ones(len(p_inj), bool))
     print_table(f"Injected sources on held-out {', '.join(TEST_IMAGES)} ({len(p_inj)}; exact labels)", inj_table)
 
-    real = dict(np.load(args.output / "cnn" / "real.npz"))
     p_real = predict(model, real["stamps"])
-    calls = method_calls(real, p_real)
+    calls = method_calls(real, p_real, comb_real)
     unsat = score_table(real["label"], real["auto_mag"], calls, REAL_MAG_BINS + [(14, 24.5)], ~real["saturated"])
-    print_table("Real sources, Gaia / SDSS labels, unsaturated (CNN never trained on real data)", unsat)
+    print_table("Real sources, Gaia / SDSS labels, unsaturated (CNN never trained on real data; combined "
+                "scored leave-one-CCD-out)", unsat)
     sat = score_table(real["label"], real["auto_mag"], calls, [(0, 99)], real["saturated"])
     print_table("Real saturated sources (outside the CNN's training range)", sat)
     gaia = real["gaia"] & ~real["saturated"]
@@ -278,6 +305,13 @@ def compare(args):
               "SPREAD_MODEL": {r["jobs"]: r["spread_model"] for r in classic},
               "CLASS_STAR": {1: np.median([r["isophotes"] + r["class_star"] for r in classic])},
               "MU_MAX": {1: np.median([r["isophotes"] + r["mu_max"] for r in classic])}}
+    if comb_ms:
+        timing["combined"] = {r["jobs"]: r["spread_model"] + r["isophotes"] + r["class_star"] + r["mu_max"]
+                              + comb_ms["combined"] for r in classic}
+        timing["combined fast"] = {1: np.median([r["isophotes"] + r["class_star"] + r["mu_max"] for r in classic])
+                                   + comb_ms["combined fast"]}
+        timing["cascade"] = {r["jobs"]: r["isophotes"] + r["class_star"] + r["mu_max"]
+                             + cascade_fraction * r["spread_model"] + comb_ms["cascade"] for r in classic}
     print(f"cutouts {stamp_ms:.4f} ms per source (single process)")
     for name, d in timing.items():
         print(f"  {name:26s} " + ", ".join(f"{jobs} CPU: {ms:.4f} ms" for jobs, ms in d.items()))

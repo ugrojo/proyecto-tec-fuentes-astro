@@ -10,8 +10,8 @@
       Cutouts of every SE++ source of the original images, with the external labels of
       output/<prefix>_truth.fits (compare_truth.py) and the stargal calls: output/cnn/real.npz.
   python cnn_dataset.py benchmark
-      Times SPREAD_MODEL, CLASS_STAR, MU_MAX and the cutouts on the original images with 1, 4 and 16
-      worker processes (run it on an idle machine): output/cnn/benchmark_classic.json.
+      Times SPREAD_MODEL, CLASS_STAR, MU_MAX and the cutouts on the original images with 1, 4, 8 and 16
+      SPREAD_MODEL threads (run it on an idle machine): output/cnn/benchmark_classic.json.
 
 A cutout is STAMP x STAMP pixels around the SE++ centroid, two channels: asinh of the background-
 subtracted pixels in units of the local noise (bad pixels 0) and the local PSFEx PSF (unit peak).
@@ -178,7 +178,7 @@ def main():
     parser.add_argument("--samples", type=Path, default=Path("samples"))
     parser.add_argument("--output", type=Path, default=Path("output"))
     parser.add_argument("--only", default="SUPA")
-    parser.add_argument("--jobs", type=int, default=4, help="SPREAD_MODEL worker processes")
+    parser.add_argument("--jobs", type=int, default=None, help="SPREAD_MODEL threads (default: physical cores)")
     parser.add_argument("--nnw", type=Path, default=Path("config/default.nnw"))
     parser.add_argument("--cleanup", action="store_true", help="delete the injected images and SE++ maps")
     args = parser.parse_args()
@@ -187,7 +187,7 @@ def main():
     elif args.kind == "real":
         real(args.samples, args.output, args.only)
     else:
-        benchmark(args.samples, args.output, args.only, NeuralNetwork(args.nnw), [1, 4, 16])
+        benchmark(args.samples, args.output, args.only, NeuralNetwork(args.nnw), [1, 4, 8, 16])
 
 
 if __name__ == "__main__":

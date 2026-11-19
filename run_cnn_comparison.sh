@@ -4,7 +4,10 @@
 #   1. inject.py: REALIZATIONS (default 6) copies of each CCD with 1200 synthetic stars / galaxies
 #   2. run_sourcextractor.sh on the injected CCDs, cnn_dataset.py injected: measure, match, cut
 #   3. cnn_dataset.py real / benchmark: cutouts of the real sources, timing of the classical methods
-#   4. cnn.py train / compare: train on injected CCDs 0-7, score on held-out CCDs 8-9 and real labels
+#   4. combined.py train / predict / apply: SPREAD_MODEL + CLASS_STAR + MU_MAX trees (injected CCDs 0-7 and
+#      their Gaia stars), with combined_class / combined_fast_class written into output/*_stargal.fits;
+#      combined.py cascade: object_type (point_source / spread_source / undefined) in output/*_cat.fits
+#   5. cnn.py train / compare: train on injected CCDs 0-7, score on held-out CCDs 8-9 and real labels
 # Finished steps are skipped (delete output/cnn to start over). Benchmarks want an otherwise idle machine.
 set -euo pipefail
 
@@ -24,5 +27,9 @@ for ((r = 0; r < REALIZATIONS; r++)); do
 done
 [[ -f output/cnn/real.npz ]] || py cnn_dataset.py real
 [[ -f output/cnn/benchmark_classic.json ]] || py cnn_dataset.py benchmark
+[[ -f output/cnn/combined.pkl ]] || py combined.py train
+[[ -f output/cnn/combined_calls.npz ]] || py combined.py predict
+py combined.py apply
+py combined.py cascade
 [[ -f output/cnn/model.pt ]] || cnn cnn.py train
 cnn cnn.py compare
