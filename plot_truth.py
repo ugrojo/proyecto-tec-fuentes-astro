@@ -1,7 +1,7 @@
 """Draw external star/galaxy labels next to the CLASS_STAR, SPREAD_MODEL and MU_MAX calls on each image.
 
 Reads output/<prefix>_truth.fits (compare_truth.py) and each image's <name>_stargal.fits. Only sources
-with an external label are drawn: star = Gaia-confirmed (proper motion or parallax) or SDSS type 6,
+with an external label are drawn: star = Gaia-confirmed (proper motion or parallax, quality cuts) or SDSS type 6,
 galaxy = SDSS type 3 (Legacy Surveys labels are used too when compare_truth.py fetched them).
 
 Per image, four panels on the same pixels:
@@ -76,7 +76,7 @@ def calls(t, cat, max_mag):
 
 def truth_groups(label, gaia):
     return [
-        (gaia, "cyan", "solid", "star (Gaia proper motion / parallax)"),
+        (gaia, "cyan", "solid", "star (Gaia PM/parallax + quality cuts)"),
         ((label == "star") & ~gaia, "dodgerblue", "dashed", "star (SDSS / LS morphology)"),
         (label == "galaxy", "orange", "solid", "galaxy (SDSS / LS)"),
     ]

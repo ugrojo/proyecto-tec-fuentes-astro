@@ -1,7 +1,9 @@
 """Score SPREAD_MODEL / CLASS_STAR against external star/galaxy labels over each image's footprint.
 
 Truth samples (downloaded once into output/truth/):
-  - Gaia DR3: stars confirmed by proper motion or parallax at > 5 sigma (bright, G < ~20.5).
+  - Gaia DR3: stars confirmed by proper motion or parallax at > 5 sigma, then cleaned with
+    RUWE < 1.4, non_single_star = 0, and not duplicated / QSO-candidate / galaxy-candidate
+    (bright, G < ~20.5). Cached CSVs are refreshed if those columns are missing.
   - SDSS DR17 PhotoPrimary: type 6 = star, 3 = galaxy (reliable to r ~ 21).
   - DESI Legacy Surveys DR10 Tractor: TYPE = PSF is a point source, REX/EXP/DEV/SER are galaxies
     (reliable to r ~ 22.5; at the faint end compact galaxies drift into PSF). Skipped, with a
@@ -12,11 +14,15 @@ Writes output/<prefix>_truth.fits (all matched sources of the selected images) a
 import argparse
 import csv
 import io
+import sys
 import urllib.error
 import urllib.parse
 import urllib.request
 import warnings
 from pathlib import Path
+
+# Gaia / survey CSV rows can exceed the default csv field size on some TAP errors.
+csv.field_size_limit(min(sys.maxsize, 16 * 1024 * 1024))
 
 import matplotlib
 
@@ -28,12 +34,23 @@ from astropy.wcs import WCS, FITSFixedWarning
 
 from images import find_images
 
-GAIA_TAP = "https://gea.esac.esa.int/tap-server/tap/sync"
+# ESA archive currently serves an HTML portal at the old sync URL; AIP mirrors Gaia DR3 TAP.
+GAIA_TAP = "https://gaia.aip.de/tap/sync"
+GAIA_TAP_FALLBACKS = (
+    "https://gaia.aip.de/tap/sync",
+    "https://gea.esac.esa.int/tap-server/tap/sync",
+)
 LS_TAP = "https://datalab.noirlab.edu/tap/sync"
 SDSS_SQL = "https://skyserver.sdss.org/dr17/SkyServerWS/SearchTools/SqlSearch"
 LABELS = {"sdss": ({"6"}, {"3"}), "ls": ({"PSF"}, {"REX", "EXP", "DEV", "SER"})}
 MATCH_RADIUS_ARCSEC = 0.7
 MAG_BINS = [(14, 18), (18, 20), (20, 21), (21, 22), (22, 23), (23, 24), (24, 25)]
+GAIA_RUWE_MAX = 1.4
+GAIA_SELECT = (
+    "ra, dec, phot_g_mean_mag, pmra, pmdec, pmra_error, pmdec_error, parallax_over_error, "
+    "ruwe, non_single_star, duplicated_source, in_qso_candidates, in_galaxy_candidates"
+)
+GAIA_REQUIRED = ("ruwe", "non_single_star", "duplicated_source", "in_qso_candidates", "in_galaxy_candidates")
 
 
 def footprint(im):
@@ -49,12 +66,61 @@ def footprint(im):
             corners[:, 1].min() - margin, corners[:, 1].max() + margin)
 
 
-def tap(url, query, path):
-    if not path.exists():
-        data = urllib.parse.urlencode({"REQUEST": "doQuery", "LANG": "ADQL", "FORMAT": "csv", "QUERY": query}).encode()
-        path.write_bytes(urllib.request.urlopen(url, data, timeout=600).read())
-    return list(csv.DictReader(io.StringIO(path.read_text())))
+def _tap_rows_from_bytes(raw):
+    """Parse TAP sync bytes as CSV or VOTable → list of dicts (string values)."""
+    text = raw.decode("utf-8", errors="replace")
+    head = text.lstrip()[:80].lower()
+    if head.startswith("<!doctype html") or head.startswith("<html"):
+        raise RuntimeError("TAP returned HTML instead of a table")
+    if head.startswith("<?xml") or head.startswith("<votable"):
+        if 'QUERY_STATUS" value="ERROR"' in text or "QUERY_STATUS' value='ERROR'" in text:
+            raise RuntimeError(f"TAP query error: {text[:500]}")
+        tab = Table.read(io.BytesIO(raw), format="votable")
+        if "datalinkID" in tab.colnames and "source_id" not in tab.colnames:
+            tab.rename_column("datalinkID", "source_id")
+        buf = io.StringIO()
+        tab.write(buf, format="ascii.csv")
+        return list(csv.DictReader(io.StringIO(buf.getvalue())))
+    return list(csv.DictReader(io.StringIO(text)))
 
+
+def tap(url, query, path, required=(), mirrors=(), timeout=600):
+    rows = []
+    if path.exists():
+        try:
+            rows = _tap_rows_from_bytes(path.read_bytes())
+        except Exception:
+            path.unlink(missing_ok=True)
+            rows = []
+        if required and (not rows or not all(c in rows[0] for c in required)):
+            path.unlink(missing_ok=True)
+            rows = []
+    if not path.exists():
+        urls = list(dict.fromkeys([url, *mirrors]))
+        last_err, raw = None, None
+        data = urllib.parse.urlencode({"REQUEST": "doQuery", "LANG": "ADQL", "FORMAT": "csv", "QUERY": query}).encode()
+        for u in urls:
+            try:
+                raw = urllib.request.urlopen(u, data, timeout=timeout).read()
+                rows = _tap_rows_from_bytes(raw)
+                break
+            except Exception as err:
+                last_err = err
+                raw = None
+        else:
+            raise RuntimeError(f"TAP query failed for {path.name}: {last_err}")
+        # Cache as CSV so later runs stay format-stable.
+        if rows:
+            with path.open("w", newline="") as fh:
+                writer = csv.DictWriter(fh, fieldnames=list(rows[0].keys()))
+                writer.writeheader()
+                writer.writerows(rows)
+        elif raw is not None:
+            path.write_bytes(raw)
+        if required and (not rows or not all(c in rows[0] for c in required)):
+            path.unlink(missing_ok=True)
+            raise RuntimeError(f"TAP table {path.name} missing columns {required}; got {list(rows[0]) if rows else rows}")
+    return rows
 
 def sdss(query, path):
     if not path.exists():
@@ -66,6 +132,38 @@ def sdss(query, path):
 def column(rows, key, cast=float):
     return np.array([cast(r[key]) if r[key] not in ("", None) else np.nan for r in rows]) if cast is float \
         else np.array([cast(r[key]) for r in rows])
+
+
+def column_bool(rows, key):
+    """Gaia TAP booleans arrive as true/false (or 1/0); missing → False."""
+    out = np.zeros(len(rows), bool)
+    for i, r in enumerate(rows):
+        v = r.get(key, "")
+        if v not in ("", None):
+            out[i] = str(v).strip().lower() in ("1", "true", "t", "yes")
+    return out
+
+
+def gaia_star_mask(gaia):
+    """Astrometric star candidates cleaned of Gaia non-star / poor-astrometry flags."""
+    pm_sig = np.hypot(column(gaia, "pmra") / column(gaia, "pmra_error"),
+                      column(gaia, "pmdec") / column(gaia, "pmdec_error"))
+    astrometric = (pm_sig > 5) | (column(gaia, "parallax_over_error") > 5)
+    ruwe = column(gaia, "ruwe")
+    clean = (
+        astrometric
+        & np.isfinite(ruwe) & (ruwe < GAIA_RUWE_MAX)
+        & (column(gaia, "non_single_star") == 0)
+        & ~column_bool(gaia, "duplicated_source")
+        & ~column_bool(gaia, "in_qso_candidates")
+        & ~column_bool(gaia, "in_galaxy_candidates")
+    )
+    return clean, {
+        "gaia_in_footprint": len(gaia),
+        "astrometric_>5sig": int(astrometric.sum()),
+        "after_quality_cuts": int(clean.sum()),
+        "rejected_quality": int(astrometric.sum() - clean.sum()),
+    }
 
 
 def nearest(ra, dec, ref_ra, ref_dec, radius_arcsec):
@@ -93,26 +191,28 @@ def label_image(im, output):
     truth = output / "truth"
     truth.mkdir(exist_ok=True)
     box = f"ra BETWEEN {ra0} AND {ra1} AND dec BETWEEN {de0} AND {de1}"
-    gaia = tap(GAIA_TAP, "SELECT ra, dec, phot_g_mean_mag, pmra, pmdec, pmra_error, pmdec_error, parallax_over_error "
-               f"FROM gaiadr3.gaia_source WHERE {box}", truth / f"{im.name}_gaia.csv")
+    gaia = tap(GAIA_TAP, f"SELECT {GAIA_SELECT} FROM gaiadr3.gaia_source WHERE {box}",
+               truth / f"{im.name}_gaia.csv", required=GAIA_REQUIRED, mirrors=GAIA_TAP_FALLBACKS)
     surveys = {"sdss": sdss("SELECT ra, dec, type, psfMag_r AS mag_r FROM PhotoPrimary WHERE "
                             f"ra BETWEEN {ra0} AND {ra1} AND dec BETWEEN {de0} AND {de1}", truth / f"{im.name}_sdss.csv")}
     try:
         surveys["ls"] = tap(LS_TAP, "SELECT ra, dec, type, mag_r FROM ls_dr10.tractor WHERE brick_primary = 1 AND "
-                            f"{box}", truth / f"{im.name}_ls.csv")
-    except urllib.error.URLError as err:
+                            f"{box}", truth / f"{im.name}_ls.csv", timeout=15)
+    except (urllib.error.URLError, TimeoutError, OSError, RuntimeError) as err:
         print(f"{im.name}: Legacy Surveys unavailable ({err}); continuing without it")
         surveys["ls"] = []
 
     ra, dec = np.asarray(t["world_centroid_alpha"]), np.asarray(t["world_centroid_delta"])
     g_ra, g_dec = column(gaia, "ra"), column(gaia, "dec")
-    pm_sig = np.hypot(column(gaia, "pmra") / column(gaia, "pmra_error"), column(gaia, "pmdec") / column(gaia, "pmdec_error"))
-    g_star = (pm_sig > 5) | (column(gaia, "parallax_over_error") > 5)
+    g_star, gaia_stats = gaia_star_mask(gaia)
     gi = nearest(ra, dec, g_ra, g_dec, MATCH_RADIUS_ARCSEC)
     t["gaia_star"] = (gi >= 0) & g_star[np.maximum(gi, 0)]
 
     t["image"] = im.name
-    summary = [f"{im.name}: {len(t)} SE++ sources, {t['gaia_star'].sum()} Gaia-confirmed stars"]
+    summary = [f"{im.name}: {len(t)} SE++ sources, {t['gaia_star'].sum()} Gaia-confirmed stars "
+               f"(Gaia rows {gaia_stats['gaia_in_footprint']}, >5σ astrometry "
+               f"{gaia_stats['astrometric_>5sig']}, after RUWE/NSS/QSO/galaxy/dup cuts "
+               f"{gaia_stats['after_quality_cuts']}, rejected {gaia_stats['rejected_quality']})"]
     cosd = np.cos(np.radians(np.median(dec)))
     for survey, rows in surveys.items():
         if not rows:
