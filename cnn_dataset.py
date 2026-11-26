@@ -27,12 +27,11 @@ from astropy.table import Table
 
 from class_star import NeuralNetwork
 from images import find_images
-from plot_truth import as_float, as_str, external_labels
-from spread_model import PSFExModel, match, measure
+from plot_truth import as_str, external_labels
+from spread_model import DETECT_THRESH, PSFExModel, calls, match, measure
 
 STAMP = 32
 MATCH_PIX, BLEND_PIX = 1.5, 3.0
-DETECT_THRESH = 1.5
 
 
 def stamps(data, sigma, good, psf: PSFExModel, x, y, chunk=8192):
@@ -62,13 +61,6 @@ def maps(im, output: Path):
     data = im.data() - fits.getdata(output / f"{im.name}_bkg.fits")
     sigma = np.sqrt(np.maximum(fits.getdata(output / f"{im.name}_var.fits"), 0))
     return data, sigma, good
-
-
-def calls(t):
-    return {"auto_mag": as_float(t["auto_mag"]), "saturated": (np.asarray(t["source_flags"]) & 4) > 0,
-            "class_star": as_float(t["class_star"]), "spread_model": as_float(t["spread_model"]),
-            "spreaderr_model": as_float(t["spreaderr_model"]), "extended_class": np.asarray(t["extended_class"]),
-            "mu_class": np.asarray(t["mu_class"]), "mu_locus_offset": as_float(t["mu_locus_offset"])}
 
 
 def injected(directory: Path, output: Path, only, nnw, jobs, cleanup):

@@ -36,6 +36,7 @@ from images import find_images
 from mu_max import mu_max_class, surface_brightness
 
 MATCH_RADIUS_PIX = 1.0
+DETECT_THRESH = 1.5  # SE++ detection threshold in sigma; CLASS_STAR isophotes start there
 MAX_WINDOW = 511  # SExtractor subsamples beyond 512 px; such objects are far from point-like anyway
 # SExtractor rasterizes the sub-pixel exponential slightly broader than the exact (Fourier) profile;
 # scaling FWHM/16 by 1.06 reproduces its SPREAD_MODEL to ~1e-4 on both samples (PSF FWHM 5.5 and 6.2 px).
@@ -235,6 +236,18 @@ def extended_class(spread, err):
     return np.where(np.isfinite(spread) & np.isfinite(err), cls, -1)
 
 
+def as_float(col):
+    return np.asarray(col.filled(np.nan) if hasattr(col, "filled") else col, dtype=float)
+
+
+def calls(t):
+    """The measure() columns (plus auto_mag and the SE++ saturation flag) the classifiers use, as arrays."""
+    return {"auto_mag": as_float(t["auto_mag"]), "saturated": (np.asarray(t["source_flags"]) & 4) > 0,
+            "class_star": as_float(t["class_star"]), "spread_model": as_float(t["spread_model"]),
+            "spreaderr_model": as_float(t["spreaderr_model"]), "extended_class": np.asarray(t["extended_class"]),
+            "mu_class": np.asarray(t["mu_class"]), "mu_locus_offset": as_float(t["mu_locus_offset"])}
+
+
 def match(x1, y1, x2, y2, radius):
     """Index into catalog 2 of the nearest source within radius for each source of 1 (-1 = none)."""
     idx = np.full(len(x1), -1)
@@ -343,7 +356,7 @@ def main():
     parser.add_argument("--samples", type=Path, default=Path("samples"))
     parser.add_argument("--output", type=Path, default=Path("output"))
     parser.add_argument("--jobs", type=int, default=None, help="SPREAD_MODEL threads (default: physical cores)")
-    parser.add_argument("--detect-thresh", type=float, default=1.5,
+    parser.add_argument("--detect-thresh", type=float, default=DETECT_THRESH,
                         help="SE++ detection threshold in sigma (CLASS_STAR isophotes start there)")
     parser.add_argument("--only", default="", help="only process images whose name starts with this")
     parser.add_argument("--nnw", type=Path, default=Path("config/default.nnw"), help="CLASS_STAR network weights")

@@ -4,14 +4,18 @@
 #   2. SExtractor (bright, VIGNET) -> PSFEx -> <name>.psf
 #   3. SExtractor with that PSF -> reference catalog with SPREAD_MODEL and CLASS_STAR
 # Zero point, gain, saturation level, weight map and pixel scale come from images.py.
+# SAMPLES / OUTPUT (default samples / output) change where images are read from and results written to;
+# REFERENCE=0 skips step 3 (pipeline.py: classification doesn't use the reference catalog).
 set -euo pipefail
 
 name=$1
-work=output/psf
+samples=${SAMPLES:-samples}
+output=${OUTPUT:-output}
+work=$output/psf
 share=/opt/conda/share
 mkdir -p "$work"
 
-read -r _ path hdu weight weight_hdu zp gain satur scale < <(python images.py | awk -v n="$name" '$1 == n')
+read -r _ path hdu weight weight_hdu zp gain satur scale < <(python images.py "$samples" | awk -v n="$name" '$1 == n')
 [[ -n ${path:-} ]] || { echo "$name: not listed by images.py" >&2; exit 1; }
 
 python - "$path" "$hdu" "$work/$name.fits" "$weight" "$weight_hdu" "$work/$name.weight.fits" <<'EOF'
@@ -54,9 +58,10 @@ print(f"{h['PSF_FWHM'] * float(sys.argv[2]):.3f}")  # PSF_FWHM is in image pixel
 EOF
 )
 echo "$name: PSF FWHM = ${fwhm_arcsec}\""
+[[ ${REFERENCE:-1} == 0 ]] && exit 0
 
 source-extractor "$work/$name.fits" "${common[@]}" \
   -PARAMETERS_NAME config/reference.param -CATALOG_TYPE FITS_1.0 \
-  -CATALOG_NAME "output/${name}_sex2_cat.fits" \
+  -CATALOG_NAME "$output/${name}_sex2_cat.fits" \
   -PSF_NAME "$work/${name}_prepsfex.psf" \
   -SEEING_FWHM "$fwhm_arcsec" -STARNNW_NAME "$share/sextractor/default.nnw"

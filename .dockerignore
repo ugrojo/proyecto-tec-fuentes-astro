@@ -3,3 +3,4 @@ output
 notebooks
 .git
 __pycache__
+pipeline

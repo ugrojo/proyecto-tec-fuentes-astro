@@ -16,6 +16,7 @@ Images:
 | `conda_sourcextractor_1_1_0.Dockerfile` | `sourcextractor:1.1.0-conda` | SourceXtractor++ 1.1.0, SExtractor 2.28, PSFEx 3.24 |
 | `python_tools.Dockerfile` | `stargal-python` | numpy, astropy, matplotlib, scikit-learn |
 | `cnn_tools.Dockerfile` | `stargal-cnn` | CPU PyTorch for `cnn.py` |
+| `pipeline.Dockerfile` | `stargal-pipeline` | The whole folder pipeline in one image: SE++, SExtractor, PSFEx and the classification code |
 
 ## Quick start
 
@@ -54,6 +55,60 @@ After step 4 (or after `combined.py cascade` once `output/cnn/combined.pkl` exis
 
 Environment overrides for the shell scripts: `SAMPLES` (default `samples`), `OUTPUT` (default `output`), `JOBS` (parallel PSF builds in `run_stargal.sh`, default 4), `REALIZATIONS` (injected copies in `run_cnn_comparison.sh`, default 6).
 
+## Folder pipeline (classification only)
+
+`pipeline.py` classifies whatever is dropped into one inbox folder, moving each image through one folder per step, and writes one catalog per exposure. It does no training: it needs a model from the training process (`run_cnn_comparison.sh` writes one to `output/cnn/combined.pkl`). It runs on the host with the Python standard library and starts the same Docker images as the scripts above.
+
+```bash
+mkdir -p pipeline/models/SuprimeCam                    # one model per instrument (FITS INSTRUME keyword)
+cp output/cnn/combined.pkl pipeline/models/SuprimeCam/
+./pipeline.py status                                   # creates the folders
+cp frame.fits.fz frame.weight.fits.fz pipeline/inbox/
+./pipeline.py run                                      # batch: process everything waiting, then exit
+./pipeline.py watch                                    # or: keep running and pick up new uploads
+./pipeline.py retry 03_psf                             # move a step's failed items back to its input
+```
+
+```
+pipeline/
+├─ inbox -> 01_split/input  .fits or .fits.fz, plus the matching .weight.fits / .weight.fits.fz if any
+├─ 01_split/       one item per image, per CCD for a mosaic (images.py split); fails if models/ has no
+│                  model for the image's instrument (Rubin coadds today)
+├─ 02_detect/      SourceXtractor++ (run_sourcextractor.sh)
+├─ 03_psf/         PSFEx (config/psf_pipeline.sh, without the reference catalog)
+├─ 04_classify/    combined.py cascade: object_type
+├─ 05_assemble/    waits for every image of an exposure, then merges them (assemble.py)
+├─ models/<instrument>/combined.pkl
+└─ output/<exposure>/
+   ├─ <exposure>_cat.fits   SE++ catalog of every image + image, ccd and object_type columns
+   └─ run.json              timings per image and step, model checksum, git commit, Docker image IDs
+```
+
+Each step folder has `input/` (waiting), `work/` (running), `processed/` (done) and `failed/` (with an `error.log`; `./pipeline.py status` lists them). An item is a folder (`item.json`, `image/`, `logs/` and what the steps added) that moves from step to step. Steps only add files, so every hand-over is a hardlink copy and the `processed/` copies cost no extra disk space.
+
+- An exposure with a failed image waits in `05_assemble/input` until that image is retried; `status` shows where the missing ones are.
+- Ctrl-C or SIGTERM interrupts the running steps; the next `run` / `watch` resumes them.
+- An upload is picked up once it hasn't changed for 5 s: copy the weight map before or together with its image. Names may only use letters, digits and `. _ + -`; anything else (other names, folders, broken symlinks) goes to `01_split/failed/` with the reason, and `retry 01_split` puts it back in the inbox.
+- Keep `pipeline/` inside the repository (the containers mount the repository) and on a Linux filesystem, for hardlinks and atomic renames: under WSL, not under `/mnt/c`.
+
+### As a single container
+
+`pipeline.Dockerfile` packs the same pipeline into one image. Every tool is installed in it, so the steps run as local processes (`NO_DOCKER=1`) and no Docker socket is needed; the pipeline folder is mounted as `/data` and can live anywhere on the host.
+
+```bash
+docker build -f pipeline.Dockerfile --build-arg GIT_COMMIT=$(git rev-parse HEAD) -t stargal-pipeline .
+mkdir -p pipeline/models/SuprimeCam && cp output/cnn/combined.pkl pipeline/models/SuprimeCam/
+# watcher (the default command), in the background; --stop-timeout lets `docker stop` finish a hand-over:
+docker run -d --name stargal-pipeline --stop-timeout 60 --user "$(id -u):$(id -g)" -v "$PWD/pipeline:/data" \
+  stargal-pipeline
+# batch run, status, retry:
+docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/pipeline:/data" stargal-pipeline run
+docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/pipeline:/data" stargal-pipeline status
+docker stop stargal-pipeline    # interrupts the running steps; they resume on the next start
+```
+
+Create the host folder before mounting it (otherwise Docker creates it owned by root), and pass `--user` so the files in it stay yours. The image pins scikit-learn to the version `python_tools.Dockerfile` trains with, since a pickled model may not load under another version: change both together.
+
 ## Pipeline overview
 
 ```
@@ -81,12 +136,14 @@ Production classification path: `combined.py cascade` — `CLASS_STAR` and `MU_M
 | `run_sourcextractor.sh` | Builds the SE++ image, lists images via `images.py`, runs `sourcextractor++` (4 threads) per image |
 | `run_stargal.sh` | Runs `config/psf_pipeline.sh` in parallel where the PSF/reference catalog is missing, then `spread_model.py`; if a trained model exists, runs `combined.py cascade` |
 | `run_cnn_comparison.sh` | Injects synthetic sources, measures them, trains `combined.py` + CNN, applies classes, runs the cascade, writes comparison plots |
+| `pipeline.py` | Folder pipeline (classification only): inbox → split → detect → PSF → classify → assemble → `pipeline/output/` |
 
 ## Python modules
 
 | File | Role |
 |---|---|
-| `images.py` | Discovers inputs under `samples/` (or `SAMPLES`), returns name, path, HDU, weight, zero point, gain, saturation, pixel scale |
+| `images.py` | Discovers inputs under `samples/` (or `SAMPLES`), returns name, path, HDU, weight, zero point, gain, saturation, pixel scale; `split` turns one upload into `pipeline.py` items |
+| `assemble.py` | `pipeline.py` step 05: merges the classified catalogs of an exposure's images |
 | `spread_model.py` | PSFEx reader, SExtractor-style `SPREAD_MODEL` / `SPREADERR_MODEL`, `EXTENDED_CLASS`, plus `CLASS_STAR` and `MU_*` via `measure()` → `output/<name>_stargal.fits` |
 | `class_star.py` | SExtractor `CLASS_STAR` neural net on SE++ footprints (`config/default.nnw`) |
 | `mu_max.py` | `MU_MAX` / `MU_THRESHOLD` and `mu_class` from the stellar locus |
@@ -103,7 +160,7 @@ Production classification path: `combined.py cascade` — `CLASS_STAR` and `MU_M
 
 | Path | Role |
 |---|---|
-| `config/psf_pipeline.sh` | Decompress → SExtractor (bright) → PSFEx → reference SExtractor catalog with classic `SPREAD_MODEL` / `CLASS_STAR` (validation only) |
+| `config/psf_pipeline.sh` | Decompress → SExtractor (bright) → PSFEx → reference SExtractor catalog with classic `SPREAD_MODEL` / `CLASS_STAR` (validation only; `REFERENCE=0` skips it) |
 | `config/stellar_locus.py` | FWHM range of PSF stars from the pre-PSFEx catalog |
 | `config/prepsfex.param` / `reference.param` | SExtractor parameter lists |
 | `config/default.nnw` | `CLASS_STAR` network weights |

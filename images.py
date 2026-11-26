@@ -12,7 +12,12 @@ Two kinds of inputs:
 Zero point, gain and saturation come from the headers. `python images.py` prints one line per image
 for the shell scripts: name, path, hdu, weight path ("-" if none), weight hdu, zero point, gain,
 saturation level (0 = none) and pixel scale (arcsec).
+
+`python images.py split <upload> <into>` turns one upload into pipeline.py items (see split()).
 """
+import json
+import os
+import shutil
 import warnings
 from dataclasses import dataclass
 from pathlib import Path
@@ -121,6 +126,70 @@ class _nothing:
         return False
 
 
+def instrument(header):
+    """Name that pipeline.py picks the classification model by: INSTRUME, or Rubin for nJy coadds."""
+    name = str(header.get("INSTRUME", "")).strip()
+    if name:
+        return name
+    return "Rubin" if header.get("BUNIT", "").strip() == "nJy" else "unknown"
+
+
+def _link_or_copy(src, dst):
+    try:
+        os.link(src, dst)
+    except OSError:
+        shutil.copy2(src, dst)
+
+
+def split(upload: Path, into: Path):
+    """Write the images of one upload as pipeline items: into/<name>/image/<name>.fits (+ .weight.fits) and
+    into/<name>/item.json. Same naming and calibration as find_images(): a <base>.fits.fz mosaic gives one
+    item per CCD (<base>_ccd<DET-ID>), a <name>.fits gives one item. The weight map, if any, is the
+    matching .weight.fits(.fz) next to the upload. Returns the item names."""
+    if upload.name.endswith(".fits.fz"):
+        base = upload.name.removesuffix(".fits.fz")
+        weight = upload.with_name(f"{base}.weight.fits.fz")
+    elif upload.name.endswith(".fits"):
+        base = upload.name.removesuffix(".fits")
+        weight = upload.with_name(f"{base}.weight.fits")
+    else:
+        raise ValueError(f"{upload.name}: not a .fits or .fits.fz image")
+    weight = weight if weight.exists() else None
+    names = []
+
+    def item(name, header, part, parts, write):
+        folder = into / name
+        (folder / "image").mkdir(parents=True)
+        write(folder / "image" / f"{name}.fits", folder / "image" / f"{name}.weight.fits")
+        zero_point, gain, saturation = _calibration(header)
+        info = {"name": name, "exposure": base, "part": part, "parts": parts, "upload": upload.name,
+                "weight": weight is not None, "instrument": instrument(header), "zero_point": zero_point,
+                "gain": gain, "saturation": saturation, "pixel_scale": _pixel_scale(header), "history": []}
+        (folder / "item.json").write_text(json.dumps(info, indent=2) + "\n")
+        names.append(name)
+
+    if upload.name.endswith(".fits.fz"):
+        with fits.open(upload) as hdul, (fits.open(weight) if weight else _nothing()) as whdul:
+            for hdu in range(1, len(hdul)):
+                header = _standard_header(hdul[hdu].header)
+                part = int(header.get("DET-ID", hdu - 1))
+                item(f"{base}_ccd{part}", header, part, len(hdul) - 1,
+                     lambda path, weight_path: _extract(hdul, hdu, whdul, path, weight_path))
+    else:
+        with fits.open(upload) as hdul:
+            if len(hdul) < 2 or not hdul[1].is_image or hdul[1].header.get("NAXIS") != 2:
+                raise ValueError(f"{upload.name}: no 2-D image in HDU 1")
+            header = hdul[1].header.copy()
+
+        def write(path, weight_path):
+            _link_or_copy(upload, path)
+            if weight:
+                _link_or_copy(weight, weight_path)
+
+        item(base, header, 0, 1, write)
+    return names
+
+
 def find_image(name, samples: Path = Path("samples")):
     for image in find_images(samples):
         if image.name == name:
@@ -131,6 +200,10 @@ def find_image(name, samples: Path = Path("samples")):
 if __name__ == "__main__":
     import sys
 
+    if sys.argv[1:2] == ["split"]:
+        for name in split(Path(sys.argv[2]), Path(sys.argv[3])):
+            print(name)
+        sys.exit()
     for im in find_images(Path(sys.argv[1]) if len(sys.argv) > 1 else Path("samples")):
         print(im.name, im.path, im.hdu, im.weight_path or "-", im.weight_hdu,
               f"{im.zero_point:.4f}", f"{im.gain:.3f}", f"{im.saturation:g}", f"{im.pixel_scale:.4f}")

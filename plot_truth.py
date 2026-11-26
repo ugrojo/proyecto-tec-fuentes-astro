@@ -29,6 +29,7 @@ from matplotlib.lines import Line2D
 from compare_truth import LABELS
 from images import find_images
 from plot_detections import draw
+from spread_model import as_float
 
 MAG_BINS = [(14, 21), (21, 22), (22, 23), (23, 24.5)]
 METHODS = {"class_star": "CLASS_STAR (>= 0.5 point)", "spread_model": "SPREAD_MODEL (EXTENDED_CLASS 0-1 point)",
@@ -39,10 +40,6 @@ MU_K = 3.0  # mu_max.mu_max_class default
 def as_str(col):
     values = col.filled("") if hasattr(col, "filled") else col
     return np.array([v.decode() if isinstance(v, bytes) else str(v) for v in values])
-
-
-def as_float(col):
-    return np.asarray(col.filled(np.nan) if hasattr(col, "filled") else col, dtype=float)
 
 
 def external_labels(t):

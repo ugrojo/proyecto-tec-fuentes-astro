@@ -34,9 +34,8 @@ from astropy.table import Table
 from sklearn.ensemble import HistGradientBoostingClassifier
 
 from class_star import NeuralNetwork
-from cnn_dataset import DETECT_THRESH, calls
 from images import find_images
-from spread_model import PSFExModel, measure
+from spread_model import DETECT_THRESH, PSFExModel, calls, measure
 
 TEST_IMAGES = ("SUPA0155974p_ccd8", "SUPA0155974p_ccd9")  # must match cnn.TEST_IMAGES
 GAIA_WEIGHT = 30.0
@@ -158,8 +157,11 @@ def object_types(cls):
     return np.array([OBJECT_TYPES.get(int(c), "undefined") for c in np.asarray(cls)], dtype="U13")
 
 
-def cascade(samples: Path, output: Path, only, nnw: NeuralNetwork, jobs):
-    model_path = output / "cnn" / "combined.pkl"
+def cascade(samples: Path, output: Path, only, nnw: NeuralNetwork, jobs, model_path: Path | None = None,
+            catalog_suffix: str | None = None):
+    """catalog_suffix: write the SE++ catalog with object_type to <name><suffix>.fits instead of updating
+    <name>_cat.fits in place (pipeline.py never modifies a file it received)."""
+    model_path = model_path or output / "cnn" / "combined.pkl"
     if not model_path.exists():
         raise SystemExit(f"no {model_path}: run ./run_cnn_comparison.sh (or combined.py train) first")
     models = pickle.loads(model_path.read_bytes())
@@ -170,6 +172,16 @@ def cascade(samples: Path, output: Path, only, nnw: NeuralNetwork, jobs):
             continue
         start = time.perf_counter()
         cat = Table.read(cat_path)
+        out_path = cat_path if catalog_suffix is None else output / f"{name}{catalog_suffix}.fits"
+        if len(cat) == 0:  # nothing detected (e.g. a dead or fully masked CCD); the trees can't take 0 rows
+            cat["object_type"] = object_types([])
+            t = cat.copy()
+            t["cascade_class"], t["cascade_p_star"], t["cascade_measured"] = (np.zeros(0, int), np.zeros(0),
+                                                                              np.zeros(0, bool))
+            t.write(output / f"{name}_cascade.fits", overwrite=True)
+            cat.write(out_path, overwrite=True)
+            print(f"{name}: no sources; wrote an empty {out_path.name}")
+            continue
         t = cat.copy()
         psf = PSFExModel(psf_path)
         read = time.perf_counter() - start
@@ -193,12 +205,12 @@ def cascade(samples: Path, output: Path, only, nnw: NeuralNetwork, jobs):
         start = time.perf_counter()
         t.meta.update({f"T_{k.upper()[:6]}": round(v, 4) for k, v in seconds.items()})
         t.write(output / f"{name}_cascade.fits", overwrite=True)
-        cat.write(cat_path, overwrite=True)
+        cat.write(out_path, overwrite=True)
         seconds["write"] = time.perf_counter() - start
         c = np.asarray(t["cascade_class"])
         print(f"{name}: {len(t)} sources, SPREAD_MODEL for {measured.sum()} ({measured.mean():.0%}); "
               f"{np.sum(c == 0)} point_source / {np.sum(c == 1)} spread_source / {np.sum(c == -1)} undefined "
-              f"(wrote object_type into {cat_path.name}); "
+              f"(wrote object_type into {out_path.name}); "
               + ", ".join(f"{k} {v:.2f} s" for k, v in seconds.items()))
 
 
@@ -210,6 +222,11 @@ def main():
     parser.add_argument("--only", default="SUPA", help="apply / cascade: images whose name starts with this")
     parser.add_argument("--jobs", type=int, default=None, help="cascade: SPREAD_MODEL threads (default: physical cores)")
     parser.add_argument("--nnw", type=Path, default=Path("config/default.nnw"), help="CLASS_STAR network weights")
+    parser.add_argument("--model", type=Path, default=None,
+                        help="cascade: trained models (default: <output>/cnn/combined.pkl)")
+    parser.add_argument("--catalog-suffix", default=None,
+                        help="cascade: write the catalog with object_type to <name><suffix>.fits instead of "
+                             "updating <name>_cat.fits")
     args = parser.parse_args()
     if args.step == "train":
         train(args.output)
@@ -218,7 +235,8 @@ def main():
     elif args.step == "apply":
         apply(args.output, args.only)
     else:
-        cascade(args.samples, args.output, args.only, NeuralNetwork(args.nnw), args.jobs)
+        cascade(args.samples, args.output, args.only, NeuralNetwork(args.nnw), args.jobs, args.model,
+                args.catalog_suffix)
 
 
 if __name__ == "__main__":
