@@ -4,9 +4,10 @@
 #   docker build -f pipeline.Dockerfile --build-arg GIT_COMMIT=$(git rev-parse HEAD) -t stargal-pipeline .
 #   mkdir -p pipeline/models/SuprimeCam && cp output/cnn/combined.pkl pipeline/models/SuprimeCam/
 #   docker run -d --name stargal-pipeline --stop-timeout 60 --user "$(id -u):$(id -g)" -v "$PWD/pipeline:/data" \
-#     stargal-pipeline
+#     -p 127.0.0.1:8023:8023 stargal-pipeline
 #   docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/pipeline:/data" stargal-pipeline status  # or run, retry STEP
-# The first run is the watcher (default command); drop uploads into pipeline/inbox/. --user keeps the files in
+# The first run is the watcher (default command); drop uploads into pipeline/inbox/ and follow them on the status
+# page, http://localhost:8023/ (-p 127.0.0.1:... keeps it to this computer). --user keeps the files in
 # the volume owned by you. `docker stop stargal-pipeline` interrupts the running steps; they resume on the next
 # start. pipeline.py gives them 8 s to stop; --stop-timeout 60 lets an item it is handing on finish moving.
 # astrorama only publishes linux-64 builds, so arm64 hosts run this under emulation.
@@ -20,12 +21,16 @@ RUN micromamba install -y -n base -c astrorama -c conda-forge sourcextractor=1.1
 ARG MAMBA_DOCKERFILE_ACTIVATE=1
 WORKDIR /app
 # Only what classification needs (no training or CNN code).
-COPY pipeline.py images.py spread_model.py class_star.py mu_max.py combined.py assemble.py run_sourcextractor.sh ./
+COPY pipeline.py pipeline_web.py pipeline_web.html pipeline_sources.py pipeline_cutout.py images.py spread_model.py \
+     class_star.py mu_max.py combined.py assemble.py run_sourcextractor.sh ./
 COPY config/ config/
 RUN sourcextractor++ --help > /dev/null && source-extractor -v && psfex -v \
-    && python -c "import pipeline, combined, assemble, sklearn"
+    && python -c "import pipeline, pipeline_web, pipeline_sources, pipeline_cutout, combined, assemble, sklearn"
 ARG GIT_COMMIT=unknown
-ENV NO_DOCKER=1 PIPELINE_ROOT=/data GIT_COMMIT=$GIT_COMMIT MPLCONFIGDIR=/tmp/matplotlib PYTHONDONTWRITEBYTECODE=1
+# The status page listens on every interface of the container; publish it on the host's loopback only.
+ENV NO_DOCKER=1 PIPELINE_ROOT=/data PIPELINE_WEB=0.0.0.0:8023 GIT_COMMIT=$GIT_COMMIT MPLCONFIGDIR=/tmp/matplotlib \
+    PYTHONDONTWRITEBYTECODE=1
 VOLUME /data
+EXPOSE 8023
 ENTRYPOINT ["/opt/conda/bin/tini", "--", "/usr/local/bin/_entrypoint.sh", "python", "/app/pipeline.py"]
 CMD ["watch"]

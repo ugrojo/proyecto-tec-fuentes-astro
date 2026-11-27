@@ -25,6 +25,7 @@ SPREAD_MODEL for unsaturated sources with fast p(star) within CASCADE_MARGIN of 
 96.2% fast and 98.2% full); tune it on the data it will run on.
 """
 import argparse
+import json
 import pickle
 import time
 from pathlib import Path
@@ -157,10 +158,19 @@ def object_types(cls):
     return np.array([OBJECT_TYPES.get(int(c), "undefined") for c in np.asarray(cls)], dtype="U13")
 
 
+def write_summary(path: Path, cls, measured):
+    """Counts of the cascade's calls, for pipeline.py's status page."""
+    cls = np.asarray(cls)
+    path.write_text(json.dumps({"sources": int(len(cls)), "point_source": int(np.sum(cls == 0)),
+                                "spread_source": int(np.sum(cls == 1)), "undefined": int(np.sum(cls == -1)),
+                                "spread_model_measured": int(np.sum(measured))}) + "\n")
+
+
 def cascade(samples: Path, output: Path, only, nnw: NeuralNetwork, jobs, model_path: Path | None = None,
-            catalog_suffix: str | None = None):
+            catalog_suffix: str | None = None, summary=False):
     """catalog_suffix: write the SE++ catalog with object_type to <name><suffix>.fits instead of updating
-    <name>_cat.fits in place (pipeline.py never modifies a file it received)."""
+    <name>_cat.fits in place (pipeline.py never modifies a file it received). summary: also write the counts
+    of the calls to <name>_summary.json."""
     model_path = model_path or output / "cnn" / "combined.pkl"
     if not model_path.exists():
         raise SystemExit(f"no {model_path}: run ./run_cnn_comparison.sh (or combined.py train) first")
@@ -180,6 +190,8 @@ def cascade(samples: Path, output: Path, only, nnw: NeuralNetwork, jobs, model_p
                                                                               np.zeros(0, bool))
             t.write(output / f"{name}_cascade.fits", overwrite=True)
             cat.write(out_path, overwrite=True)
+            if summary:
+                write_summary(output / f"{name}_summary.json", [], [])
             print(f"{name}: no sources; wrote an empty {out_path.name}")
             continue
         t = cat.copy()
@@ -207,6 +219,8 @@ def cascade(samples: Path, output: Path, only, nnw: NeuralNetwork, jobs, model_p
         t.write(output / f"{name}_cascade.fits", overwrite=True)
         cat.write(out_path, overwrite=True)
         seconds["write"] = time.perf_counter() - start
+        if summary:
+            write_summary(output / f"{name}_summary.json", t["cascade_class"], measured)
         c = np.asarray(t["cascade_class"])
         print(f"{name}: {len(t)} sources, SPREAD_MODEL for {measured.sum()} ({measured.mean():.0%}); "
               f"{np.sum(c == 0)} point_source / {np.sum(c == 1)} spread_source / {np.sum(c == -1)} undefined "
@@ -227,6 +241,8 @@ def main():
     parser.add_argument("--catalog-suffix", default=None,
                         help="cascade: write the catalog with object_type to <name><suffix>.fits instead of "
                              "updating <name>_cat.fits")
+    parser.add_argument("--summary", action="store_true",
+                        help="cascade: also write the counts of the calls to <output>/<name>_summary.json")
     args = parser.parse_args()
     if args.step == "train":
         train(args.output)
@@ -236,7 +252,7 @@ def main():
         apply(args.output, args.only)
     else:
         cascade(args.samples, args.output, args.only, NeuralNetwork(args.nnw), args.jobs, args.model,
-                args.catalog_suffix)
+                args.catalog_suffix, args.summary)
 
 
 if __name__ == "__main__":

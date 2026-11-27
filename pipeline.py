@@ -6,6 +6,9 @@ pipeline/output/. Classification only: the model comes from the separate trainin
   ./pipeline.py watch                  watcher mode: keep running and pick up new uploads as they arrive
   ./pipeline.py status                 what is waiting, running, failed and done in every step
   ./pipeline.py retry STEP [NAME ...]  move failed items of STEP (all, or the named ones) back to its input
+  ./pipeline.py web                    only the status page (pipeline_web.py), e.g. after a batch run
+
+The watcher also serves the status page, by default at http://127.0.0.1:8023/ (--web ADDRESS, or off).
 
 Folders, under --root (default pipeline/, inside this repository so the containers can see it):
   inbox -> 01_split/input   drop <name>.fits or <base>.fits.fz, with the matching .weight.fits(.fz) if any
@@ -17,6 +20,7 @@ Folders, under --root (default pipeline/, inside this repository so the containe
   05_assemble/              waits for every image of an exposure, then assemble.py
   output/<exposure>/        <exposure>_cat.fits (all images, with object_type) and run.json
   models/<instrument>/combined.pkl   from the training process, e.g. models/SuprimeCam/combined.pkl
+  web/                      the status page: saved filters and searches, the source index (sources.sqlite)
 Every step folder has input/ (waiting), work/ (running), processed/ (done) and failed/ (with error.log).
 
 Upload names may use letters, digits and . _ + - only. In 01_split, a unit keeps the upload in upload/ next
@@ -139,6 +143,58 @@ def sha256(path: Path):
     return h.hexdigest()
 
 
+def fits_header(path: Path, hdu=0):
+    """{keyword: value} of one HDU's header, read with the standard library (strings, numbers, booleans)."""
+    with open(path, "rb") as f:
+        for index in range(hdu + 1):
+            cards = {}
+            while "END" not in cards:
+                block = f.read(2880)
+                if len(block) < 2880:
+                    raise ValueError(f"{path.name}: no HDU {hdu}")
+                for i in range(0, 2880, 80):
+                    card = block[i:i + 80].decode("ascii", "replace")
+                    key = card[:8].strip()
+                    if key == "END":
+                        cards["END"] = True
+                        break
+                    if card[8:10] == "= ":
+                        cards[key] = card_value(card[10:])
+            if index < hdu:  # skip the data: BITPIX/8 bytes x GCOUNT x (PCOUNT + NAXIS1 x NAXIS2 x ...)
+                size = 0
+                if cards.get("NAXIS"):
+                    size = 1
+                    for axis in range(1, cards["NAXIS"] + 1):
+                        size *= cards[f"NAXIS{axis}"]
+                    size = abs(cards["BITPIX"]) // 8 * cards.get("GCOUNT", 1) * (cards.get("PCOUNT", 0) + size)
+                f.seek(-(-size // 2880) * 2880, 1)
+    del cards["END"]
+    return cards
+
+
+def card_value(text):
+    text = text.strip()
+    if text.startswith("'"):  # a string: '' is a quote, trailing blanks don't count
+        value, i = "", 1
+        while i < len(text):
+            if text[i] == "'":
+                if text[i + 1:i + 2] != "'":
+                    break
+                i += 1
+            value += text[i]
+            i += 1
+        return value.rstrip()
+    text = text.split("/", 1)[0].strip()
+    if text in ("T", "F"):
+        return text == "T"
+    for kind in (int, float):
+        try:
+            return kind(text.replace("D", "E"))
+        except ValueError:
+            pass
+    return text or None
+
+
 def upload_kind(name):
     """('image' | 'weight' | 'other', base, suffix) of an inbox file name; suffix is .fits or .fits.fz."""
     for suffix in (".weight.fits.fz", ".weight.fits"):
@@ -177,6 +233,7 @@ class Pipeline:
         self.lock = threading.Lock()
         self.versions = {}
         self.label = f"{LABEL}={root}"
+        self.running = {}  # (step, unit name) -> start time, for the status page
 
     def dir(self, step, kind):
         return self.root / step / kind
@@ -280,6 +337,9 @@ class Pipeline:
         items = visible(staging)
         if not items:
             raise StepFailed("images.py split made no items", log)
+        # What the upload holds, for the status page; kept in processed/ or failed/ (also without a model).
+        infos = [{k: v for k, v in read_json(item / "item.json").items() if k != "history"} for item in items]
+        write_new(unit / "images.json", json.dumps(infos, indent=2) + "\n")
         for item in items:
             info = read_json(item / "item.json")
             model = self.model_path(info["instrument"])
@@ -310,6 +370,11 @@ class Pipeline:
         self.expect(item, [f"psf/{name}_prepsfex.psf"])
         for scratch in (f"{name}.fits", f"{name}.weight.fits", f"{name}_prepsfex.cat"):  # psf_pipeline.sh inputs
             (item / "psf" / scratch).unlink(missing_ok=True)
+        try:  # PSFEx's PSF size and star count, for the status page
+            header = fits_header(item / "psf" / f"{name}_prepsfex.psf", 1)
+            return {"psf_fwhm_px": header.get("PSF_FWHM"), "psf_stars": header.get("ACCEPTED")}
+        except (OSError, ValueError, KeyError, TypeError):
+            return {}
 
     def classify(self, item: Path, info):
         name, model = info["name"], self.model_path(info["instrument"])
@@ -319,9 +384,10 @@ class Pipeline:
         self.exec("combined.py cascade", item / "logs" / "04_classify.log",
                   *self.tool(PY_IMAGE, "python", "-W", "ignore", "combined.py", "cascade",
                              "--samples", arg(item / "image"), "--output", arg(item), "--only", name,
-                             "--model", arg(model), "--jobs", str(jobs), "--catalog-suffix", "_classified"))
-        self.expect(item, [f"{name}_classified.fits", f"{name}_cascade.fits"])
-        return {"model": arg(model), "model_sha256": sha256(model)}
+                             "--model", arg(model), "--jobs", str(jobs), "--catalog-suffix", "_classified",
+                             "--summary"))
+        self.expect(item, [f"{name}_classified.fits", f"{name}_cascade.fits", f"{name}_summary.json"])
+        return {"model": arg(model), "model_sha256": sha256(model), **read_json(item / f"{name}_summary.json")}
 
     def assemble(self, parts, infos, start):
         exposure = infos[0]["exposure"]
@@ -570,6 +636,8 @@ class Pipeline:
         units = unit if step == "05_assemble" else [unit]
         label = read_json(units[0] / "item.json")["exposure"] if step == "05_assemble" else unit.name
         self.say(step, label, "started")
+        with self.lock:
+            self.running.update({(step, u.name): start for u in units})
         try:
             if step == "01_split":
                 items = self.split(unit)
@@ -596,6 +664,10 @@ class Pipeline:
                 self.say(step, label, "interrupted; resumes on the next start")
             else:
                 self.fail(step, units, error, start, traceback.format_exc())
+        finally:
+            with self.lock:
+                for u in units:
+                    self.running.pop((step, u.name), None)
 
     def on_signal(self, *_):
         """SIGINT / SIGTERM: only count. A handler runs between two bytecodes of the main thread, so taking a
@@ -698,7 +770,11 @@ def main():
                         help="pipeline folder (default: $PIPELINE_ROOT, else pipeline/ in this repository)")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("run", help="batch mode: process everything waiting, then exit")
-    sub.add_parser("watch", help="watcher mode: keep running and pick up new uploads")
+    watch = sub.add_parser("watch", help="watcher mode: keep running and pick up new uploads")
+    web = sub.add_parser("web", help="only serve the status page (nothing is processed)")
+    for p in (watch, web):
+        p.add_argument("--web", default=os.environ.get("PIPELINE_WEB", "127.0.0.1:8023"), metavar="ADDRESS",
+                       help="[host:]port of the status page, or off (default: $PIPELINE_WEB, else 127.0.0.1:8023)")
     sub.add_parser("status", help="show what is waiting, running, failed and done")
     retry = sub.add_parser("retry", help="move failed items of a step back to its input")
     retry.add_argument("step", choices=STEPS)
@@ -716,6 +792,20 @@ def main():
     if args.command == "retry":
         pipeline.retry(args.step, args.names)
         return
+    if args.command == "web":
+        if args.web == "off":
+            sys.exit("web --web off: nothing to do")
+        import pipeline_web
+        server = pipeline_web.serve(pipeline, args.web, mode="web")
+        if server is None:
+            sys.exit(1)
+        stop = threading.Event()
+        for sig in (signal.SIGINT, signal.SIGTERM):  # also where a shell started it with SIGINT ignored
+            signal.signal(sig, lambda *_: stop.set())
+        while not stop.wait(1):
+            pass
+        server.shutdown()
+        return
 
     lock = open(root / ".lock", "w")
     try:
@@ -730,8 +820,14 @@ def main():
     pipeline.recover()
     signal.signal(signal.SIGINT, pipeline.on_signal)
     signal.signal(signal.SIGTERM, pipeline.on_signal)
+    server = None
+    if args.command == "watch" and args.web != "off":
+        import pipeline_web
+        server = pipeline_web.serve(pipeline, args.web)  # None if it can't start: the watcher runs anyway
     print(f"{'watching' if args.command == 'watch' else 'processing'} {arg(root)}/inbox", flush=True)
     pipeline.loop(watch=args.command == "watch")
+    if server is not None:
+        server.shutdown()
     if pipeline.signals:
         sys.exit(130)
     print()

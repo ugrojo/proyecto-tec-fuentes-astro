@@ -66,7 +66,9 @@ cp output/cnn/combined.pkl pipeline/models/SuprimeCam/
 cp frame.fits.fz frame.weight.fits.fz pipeline/inbox/
 ./pipeline.py run                                      # batch: process everything waiting, then exit
 ./pipeline.py watch                                    # or: keep running and pick up new uploads
+                                                       #   (status page: http://127.0.0.1:8023/)
 ./pipeline.py retry 03_psf                             # move a step's failed items back to its input
+./pipeline.py web                                      # only the status page, e.g. after a batch run
 ```
 
 ```
@@ -79,9 +81,10 @@ pipeline/
 ├─ 04_classify/    combined.py cascade: object_type
 ├─ 05_assemble/    waits for every image of an exposure, then merges them (assemble.py)
 ├─ models/<instrument>/combined.pkl
-└─ output/<exposure>/
-   ├─ <exposure>_cat.fits   SE++ catalog of every image + image, ccd and object_type columns
-   └─ run.json              timings per image and step, model checksum, git commit, Docker image IDs
+├─ output/<exposure>/
+│  ├─ <exposure>_cat.fits   SE++ catalog of every image + image, ccd and object_type columns
+│  └─ run.json              timings per image and step, model checksum, git commit, Docker image IDs
+└─ web/                     the status page: saved filters and searches, the source index (sources.sqlite)
 ```
 
 Each step folder has `input/` (waiting), `work/` (running), `processed/` (done) and `failed/` (with an `error.log`; `./pipeline.py status` lists them). An item is a folder (`item.json`, `image/`, `logs/` and what the steps added) that moves from step to step. Steps only add files, so every hand-over is a hardlink copy and the `processed/` copies cost no extra disk space.
@@ -90,6 +93,34 @@ Each step folder has `input/` (waiting), `work/` (running), `processed/` (done) 
 - Ctrl-C or SIGTERM interrupts the running steps; the next `run` / `watch` resumes them.
 - An upload is picked up once it hasn't changed for 5 s: copy the weight map before or together with its image. Names may only use letters, digits and `. _ + -`; anything else (other names, folders, broken symlinks) goes to `01_split/failed/` with the reason, and `retry 01_split` puts it back in the inbox.
 - Keep `pipeline/` inside the repository (the containers mount the repository) and on a Linux filesystem, for hardlinks and atomic renames: under WSL, not under `/mnt/c`.
+
+### Status page
+
+`./pipeline.py watch` also serves a status page (`pipeline_web.py` + `pipeline_web.html`, standard library only) at http://127.0.0.1:8023/. `--web HOST:PORT` (or `$PIPELINE_WEB`) moves it and `--web off` turns it off; `./pipeline.py web` serves it without processing anything. It reads the pipeline folder on every refresh, so it also shows what a batch run or an earlier watcher did.
+
+- **Overview**: uploads (one per file dropped in the inbox, i.e. one exposure) counted as pending (in the inbox), being processed, failed (the upload or one of its images is in a `failed/` folder) and completed (all its images through `05_assemble`); the images (CCDs) in each state; the sources classified; per step, its counts; the last 10 pending, being processed and completed uploads; and every failed one with its error.
+- **Steps**: the same for one step, where `input/` is pending, `work/` being processed, `failed/` failed and `processed/` completed (01_split counts uploads, the other steps images). Failed files show their error and the `retry` command.
+- **Details**: any file opens its facts, step history (times and results), `error.log`, step logs and files.
+- **Search files**: one row per file and step (by default only each file's latest stage), or one row per exposure. Filters:
+  - stage and status; name contains;
+  - date/time of the last change (claimed, finished or failed): the last hour / 24 h / 7 / 30 days, or between two dates;
+  - FITS data, from the image headers: instrument (`INSTRUME`), band (`FILTER01`/`FILTER`), object (`OBJECT`), observation date (`DATE-OBS` + `UT-STR`), CCD (`DET-ID`), with or without a weight map, and a cone search (RA, Dec, radius) on the image centre (from the WCS);
+  - measurements: exposure time, airmass, zero point, pixel scale, seeing (PSFEx FWHM in arcsec), PSF stars, number of sources and the percentage of point sources.
+
+  A filter can be saved under a name (saving under an existing name replaces it; "last 24 hours" stays relative). Search results can be saved too: a saved search keeps the rows as they were and can be reopened, run again or exported as CSV / JSON. Both are kept in `pipeline/web/`.
+- **Search sources**: every detected source, 200 per page, sorted by any column (server side), with the counts per type. A source is at the stage of its image: from `02_detect` it has the SE++ measurements (`<name>_cat.fits`), from `04_classify` also the classification (`<name>_cascade.fits`); images before `02_detect` have none. Filters:
+  - file: exposure, image (the "Show its sources" button of a file or exposure), name contains, CCD;
+  - stage, status of its image, and catalog (classified, or detected only);
+  - FITS data, the catalog columns: type (`object_type`: point / extended / undefined), whether the cascade measured SPREAD_MODEL, p(star), CLASS_STAR, SPREAD_MODEL; AUTO magnitude, its error, S/N (AUTO flux / error), isophotal magnitude; ellipticity, elongation, isophotal area, semi-major axis; the SE++ flags saturated / blended / at the image edge and any aperture-photometry flag (only these, or exclude them); a cone (RA, Dec, radius in arcsec) and an X / Y box; and from its image's header instrument, band, object, observation date, exposure time, airmass and seeing;
+  - date/time of the last change of its image.
+
+  Source filters and source searches are saved like the file ones (`source_filters.json`, `source_searches.json`). A saved source search keeps up to 500,000 sources as they were (one SQLite file each, `pipeline/web/source_searches/`), can be reopened, paged, sorted, run again or exported as CSV; the current results export as CSV too. Clicking a source shows all its measurements, how the cascade classified it, its image, and its neighbours within 10″.
+
+  **View** (on every source, and in its details) shows the image of the source, made when clicked (`pipeline_cutout.py`, standard library) from the files `02_detect` left in its item folder. SE++'s segmentation map (`<name>_seg.fits`) gives each source's footprint, the pixels it was detected and measured on, and the catalog gives its bounding box (`pixel_boundaries_*`). So the default view is the square around the source's centre that holds its whole footprint, with a 50% margin (at least 25 px, at most the image's size: a bright star's bleed trail can run through the whole CCD). − / + make it smaller or bigger by √2 per step (keys − + 0), from 7 px up to the whole CCD; views wider than 400 px are binned. Drawn over it: its footprint's outline, those of the sources around it, optionally its shape ellipse (3a × 3b), and North / East from the WCS. The brightness is in units of SE++'s sky noise at the source, after its background map: asinh (faint wings and the core at once), linear up to its peak, or "faint" (−2σ to +8σ). Save PNG keeps what is shown. Sources deblended from one detection share its label in the map; their pixels are split by the closest shape ellipse, an estimate the page says it is (on Suprime-Cam it matches the catalog's `n_detected_pixels` exactly for two thirds of them, within 7% for nine in ten). Every other footprint is exact.
+
+  The sources come from an index the page keeps in `pipeline/web/sources.sqlite` (standard library: the FITS tables are read with `struct`, into SQLite). A background thread reads a catalog when it appears or changes and drops the images that left the pipeline; the page shows how far it is. It takes about as much disk as the catalogs themselves (~15 MB per Suprime-Cam exposure, 57,000 sources) and is only a cache: delete it and it is built again.
+
+The header facts are written to `item.json` by `images.py split` (under `fits`), the PSF size and the source counts by `03_psf` and `04_classify` (in its `history`); images processed before these were recorded have none, so a filter on them leaves them out. The page only answers to `localhost` (other host names: `PIPELINE_WEB_HOSTS=name,...`) and takes changes as JSON only, so other websites can't use it.
 
 ### As a single container
 
@@ -100,14 +131,14 @@ docker build -f pipeline.Dockerfile --build-arg GIT_COMMIT=$(git rev-parse HEAD)
 mkdir -p pipeline/models/SuprimeCam && cp output/cnn/combined.pkl pipeline/models/SuprimeCam/
 # watcher (the default command), in the background; --stop-timeout lets `docker stop` finish a hand-over:
 docker run -d --name stargal-pipeline --stop-timeout 60 --user "$(id -u):$(id -g)" -v "$PWD/pipeline:/data" \
-  stargal-pipeline
+  -p 127.0.0.1:8023:8023 stargal-pipeline    # status page: http://localhost:8023/
 # batch run, status, retry:
 docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/pipeline:/data" stargal-pipeline run
 docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/pipeline:/data" stargal-pipeline status
 docker stop stargal-pipeline    # interrupts the running steps; they resume on the next start
 ```
 
-Create the host folder before mounting it (otherwise Docker creates it owned by root), and pass `--user` so the files in it stay yours. The image pins scikit-learn to the version `python_tools.Dockerfile` trains with, since a pickled model may not load under another version: change both together.
+Create the host folder before mounting it (otherwise Docker creates it owned by root), and pass `--user` so the files in it stay yours. Inside the container the status page listens on all interfaces (`PIPELINE_WEB=0.0.0.0:8023`), so publish it on the host's loopback (`-p 127.0.0.1:8023:8023`) to keep it to this computer. The image pins scikit-learn to the version `python_tools.Dockerfile` trains with, since a pickled model may not load under another version: change both together.
 
 ## Pipeline overview
 
@@ -136,7 +167,7 @@ Production classification path: `combined.py cascade` — `CLASS_STAR` and `MU_M
 | `run_sourcextractor.sh` | Builds the SE++ image, lists images via `images.py`, runs `sourcextractor++` (4 threads) per image |
 | `run_stargal.sh` | Runs `config/psf_pipeline.sh` in parallel where the PSF/reference catalog is missing, then `spread_model.py`; if a trained model exists, runs `combined.py cascade` |
 | `run_cnn_comparison.sh` | Injects synthetic sources, measures them, trains `combined.py` + CNN, applies classes, runs the cascade, writes comparison plots |
-| `pipeline.py` | Folder pipeline (classification only): inbox → split → detect → PSF → classify → assemble → `pipeline/output/` |
+| `pipeline.py` | Folder pipeline (classification only): inbox → split → detect → PSF → classify → assemble → `pipeline/output/`; `watch` also serves the status page |
 
 ## Python modules
 
@@ -144,6 +175,9 @@ Production classification path: `combined.py cascade` — `CLASS_STAR` and `MU_M
 |---|---|
 | `images.py` | Discovers inputs under `samples/` (or `SAMPLES`), returns name, path, HDU, weight, zero point, gain, saturation, pixel scale; `split` turns one upload into `pipeline.py` items |
 | `assemble.py` | `pipeline.py` step 05: merges the classified catalogs of an exposure's images |
+| `pipeline_web.py` | `pipeline.py`'s status page: counts, latest and failed files, search, saved filters and searches (page: `pipeline_web.html`) |
+| `pipeline_sources.py` | The status page's source search: reads the catalogs into a SQLite index, filters, pages, saves and exports sources |
+| `pipeline_cutout.py` | The status page's source images: a PNG of one source and its surroundings with its footprint (SE++ segmentation map), made on request |
 | `spread_model.py` | PSFEx reader, SExtractor-style `SPREAD_MODEL` / `SPREADERR_MODEL`, `EXTENDED_CLASS`, plus `CLASS_STAR` and `MU_*` via `measure()` → `output/<name>_stargal.fits` |
 | `class_star.py` | SExtractor `CLASS_STAR` neural net on SE++ footprints (`config/default.nnw`) |
 | `mu_max.py` | `MU_MAX` / `MU_THRESHOLD` and `mu_class` from the stellar locus |

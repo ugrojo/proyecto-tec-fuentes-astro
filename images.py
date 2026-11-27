@@ -134,6 +134,46 @@ def instrument(header):
     return "Rubin" if header.get("BUNIT", "").strip() == "nJy" else "unknown"
 
 
+def _first(header, *keys):
+    for key in keys:
+        value = header.get(key)
+        if value is not None and str(value).strip() != "":
+            return value.strip() if isinstance(value, str) else value
+    return None
+
+
+def _number(header, *keys):
+    value = _first(header, *keys)
+    try:
+        return None if value is None else float(value)
+    except ValueError:
+        return None
+
+
+def metadata(header):
+    """Header facts pipeline.py's status page filters on (None where the header doesn't say): target, band,
+    observation start (UTC), exposure time, airmass, the image centre in degrees and the image size."""
+    date_obs = _first(header, "DATE-OBS", "DATE_OBS")
+    time_obs = _first(header, "UT-STR", "TIME-OBS", "UT")
+    if date_obs and "T" not in str(date_obs) and time_obs:
+        date_obs = f"{date_obs}T{time_obs}"
+    ra = dec = None
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", FITSFixedWarning)
+            wcs = WCS(header).celestial
+            if wcs.has_celestial:
+                ra, dec = (round(float(v), 6) for v in wcs.wcs_pix2world(
+                    [[(header["NAXIS1"] + 1) / 2, (header["NAXIS2"] + 1) / 2]], 1)[0])
+    except Exception:  # no or unreadable WCS: no position
+        pass
+    return {"object": _first(header, "OBJECT"), "telescope": _first(header, "TELESCOP"),
+            "band": _first(header, "FILTER01", "FILTER", "BAND", "FILTNAM"), "date_obs": date_obs,
+            "mjd": _number(header, "MJD-STR", "MJD-OBS", "MJD"), "exptime": _number(header, "EXPTIME", "EXPOSURE"),
+            "airmass": _number(header, "AIRMASS"), "ra": ra, "dec": dec,
+            "naxis1": header.get("NAXIS1"), "naxis2": header.get("NAXIS2")}
+
+
 def _link_or_copy(src, dst):
     try:
         os.link(src, dst)
@@ -143,7 +183,7 @@ def _link_or_copy(src, dst):
 
 def split(upload: Path, into: Path):
     """Write the images of one upload as pipeline items: into/<name>/image/<name>.fits (+ .weight.fits) and
-    into/<name>/item.json. Same naming and calibration as find_images(): a <base>.fits.fz mosaic gives one
+    into/<name>/item.json (with the header facts of metadata() under "fits"). Same naming and calibration as find_images(): a <base>.fits.fz mosaic gives one
     item per CCD (<base>_ccd<DET-ID>), a <name>.fits gives one item. The weight map, if any, is the
     matching .weight.fits(.fz) next to the upload. Returns the item names."""
     if upload.name.endswith(".fits.fz"):
@@ -164,7 +204,8 @@ def split(upload: Path, into: Path):
         zero_point, gain, saturation = _calibration(header)
         info = {"name": name, "exposure": base, "part": part, "parts": parts, "upload": upload.name,
                 "weight": weight is not None, "instrument": instrument(header), "zero_point": zero_point,
-                "gain": gain, "saturation": saturation, "pixel_scale": _pixel_scale(header), "history": []}
+                "gain": gain, "saturation": saturation, "pixel_scale": _pixel_scale(header),
+                "fits": metadata(header), "history": []}
         (folder / "item.json").write_text(json.dumps(info, indent=2) + "\n")
         names.append(name)
 

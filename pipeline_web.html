@@ -1,0 +1,1810 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pipeline status</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%233358d4'/%3E%3Cpath d='M16 5l2.6 7.4L26 15l-7.4 2.6L16 25l-2.6-7.4L6 15l7.4-2.6z' fill='white'/%3E%3C/svg%3E">
+<style>
+:root {
+  color-scheme: light;
+  --bg: #f4f5f7; --panel: #ffffff; --panel-2: #f8f9fb; --line: #e1e4e9; --line-2: #ccd1d9;
+  --text: #1b2028; --muted: #5d6877; --faint: #8a94a3; --accent: #3358d4; --accent-text: #ffffff;
+  --pending: #64748b; --processing: #2563eb; --failed: #d12f2f; --completed: #15803d;
+  --shadow: 0 1px 2px rgba(16, 24, 40, .06), 0 1px 3px rgba(16, 24, 40, .05);
+  --point: #b45309; --extended: #7c3aed;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  --radius: 10px;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg: #0e1116; --panel: #161a21; --panel-2: #1b2029; --line: #272d37; --line-2: #343c48;
+    --text: #e5e8ed; --muted: #9ba5b3; --faint: #6f7987; --accent: #7d9bff; --accent-text: #0e1116;
+    --pending: #9aa8bb; --processing: #66a3ff; --failed: #ff7a7a; --completed: #4fd08a;
+    --shadow: none;
+    --point: #f2b452; --extended: #b49cff;
+  }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  background: var(--bg); color: var(--text);
+  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+h1, h2, h3 { margin: 0; font-weight: 600; letter-spacing: -.01em; }
+h1 { font-size: 17px; } h2 { font-size: 16px; } h3 { font-size: 14px; }
+button, input, select { font: inherit; color: inherit; }
+code, pre, .mono { font-family: var(--mono); font-size: 12.5px; }
+a { color: var(--accent); }
+.muted { color: var(--muted); } .faint { color: var(--faint); } .small { font-size: 12.5px; }
+[hidden] { display: none !important; }
+
+.top {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+  padding: 14px 24px; background: var(--panel); border-bottom: 1px solid var(--line);
+}
+.brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.logo {
+  width: 32px; height: 32px; border-radius: 8px; background: var(--accent); color: var(--accent-text);
+  display: grid; place-items: center; font-size: 17px; flex: none;
+}
+.brand .muted { font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; }
+.live { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.badge {
+  display: inline-flex; align-items: center; gap: 7px; padding: 4px 10px; border-radius: 99px;
+  border: 1px solid var(--line); background: var(--panel-2); font-size: 13px; white-space: nowrap;
+}
+.badge::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--c, var(--pending)); }
+.badge.watching, .badge.running { --c: var(--completed); }
+.badge.watching::before { animation: pulse 2s infinite; }
+.badge.stopping { --c: #d97706; }
+.badge.offline { --c: var(--failed); }
+@keyframes pulse { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .badge.watching::before { animation: none; } }
+.switch { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; cursor: pointer; }
+
+.tabs { display: flex; gap: 4px; padding: 0 24px; background: var(--panel); border-bottom: 1px solid var(--line); }
+.tabs a {
+  padding: 10px 14px; color: var(--muted); text-decoration: none; border-bottom: 2px solid transparent;
+  font-weight: 500; margin-bottom: -1px;
+}
+.tabs a:hover { color: var(--text); }
+.tabs a.on { color: var(--text); border-bottom-color: var(--accent); }
+.banner {
+  margin: 16px 24px 0; padding: 10px 14px; border-radius: var(--radius); border: 1px solid var(--failed);
+  background: color-mix(in srgb, var(--failed) 10%, var(--panel)); color: var(--text);
+}
+main { max-width: 1320px; margin: 0 auto; padding: 20px 24px 48px; }
+main.wide { max-width: none; }  /* the search tabs: their tables use the whole window */
+.tab > * + * { margin-top: 18px; }
+.section-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.section-head p { margin: 0; }
+
+.card {
+  background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow);
+  min-width: 0;
+}
+.card-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  padding: 12px 16px; border-bottom: 1px solid var(--line);
+}
+.card-head .count { color: var(--muted); font-weight: 400; margin-left: 6px; }
+.card-body { padding: 12px 16px; }
+.empty { padding: 18px 16px; color: var(--faint); }
+
+.kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.kpi { padding: 14px 16px; border-left: 4px solid var(--c); }
+.kpi .label { color: var(--muted); font-size: 13px; font-weight: 500; }
+.kpi .value { font-size: 30px; font-weight: 650; line-height: 1.15; margin-top: 2px; font-variant-numeric: tabular-nums; }
+.kpi .sub { color: var(--faint); font-size: 12.5px; }
+.s-pending { --c: var(--pending); } .s-processing { --c: var(--processing); }
+.s-failed { --c: var(--failed); } .s-completed { --c: var(--completed); }
+
+.flow { display: flex; align-items: stretch; gap: 6px; }
+.arrow { display: grid; place-items: center; color: var(--faint); font-size: 16px; }
+.stepcard {
+  flex: 1 1 0; min-width: 0; text-align: left; cursor: pointer; padding: 12px 14px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow);
+}
+.stepcard:hover { border-color: var(--line-2); background: var(--panel-2); }
+.stepnum { font-family: var(--mono); font-size: 12px; color: var(--faint); }
+.steptitle { font-weight: 600; }
+.stepunit { font-size: 12px; }
+.bar { display: flex; height: 6px; border-radius: 99px; overflow: hidden; background: var(--line); margin: 10px 0 8px; }
+.bar span { background: var(--c); }
+.minis { display: flex; gap: 10px; flex-wrap: wrap; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.mini { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); }
+.mini::before { content: ""; width: 7px; height: 7px; border-radius: 2px; background: var(--c); }
+.legend { margin-left: auto; }
+
+.grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.list { list-style: none; margin: 0; padding: 4px 0; }
+.list li { display: flex; gap: 10px; align-items: baseline; padding: 7px 16px; border-top: 1px solid var(--line); }
+.list li:first-child { border-top: 0; }
+.list .main { flex: 1; min-width: 0; }
+.list .meta { color: var(--muted); font-size: 12.5px; overflow-wrap: anywhere; }
+.list time, .when { color: var(--faint); font-size: 12.5px; white-space: nowrap; }
+.link {
+  background: none; border: 0; padding: 0; color: var(--text); font-weight: 550; cursor: pointer;
+  text-align: left; overflow-wrap: anywhere; font-family: var(--mono); font-size: 13px;
+}
+.link:hover { color: var(--accent); text-decoration: underline; }
+
+.chip {
+  display: inline-flex; align-items: center; gap: 5px; padding: 1px 8px; border-radius: 99px; font-size: 12px;
+  font-weight: 500; white-space: nowrap; color: var(--c);
+  background: color-mix(in srgb, var(--c) 13%, transparent);
+}
+.chip::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--c); }
+.t-point_source { --c: var(--point); } .t-spread_source { --c: var(--extended); }
+.t-undefined, .t-none { --c: var(--pending); }
+details.sec { border: 0; border-top: 1px solid var(--line); border-radius: 0; margin-top: 8px; }
+details.sec > summary { padding: 8px 0 2px; font-weight: 600; font-size: 13px; }
+details.sec > :not(summary) { margin: 0 0 8px; }
+.on-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); margin-left: 7px; vertical-align: middle; }
+.index-line { padding: 8px 16px; border-bottom: 1px solid var(--line); font-size: 12.5px; color: var(--muted); overflow-wrap: anywhere; }
+.types { display: flex; gap: 14px; flex-wrap: wrap; padding: 10px 16px 6px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.pager { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; padding: 10px 16px; border-top: 1px solid var(--line); }
+.row.flaggrid { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; }
+h3.sub { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; margin-top: 18px; }
+
+.table-wrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; }
+th, td { padding: 7px 10px; border-top: 1px solid var(--line); text-align: left; vertical-align: top; }
+thead th {
+  border-top: 0; color: var(--muted); font-size: 12px; font-weight: 600; white-space: nowrap;
+  background: var(--panel-2); position: sticky; top: 0;
+}
+th.sortable { cursor: pointer; user-select: none; }
+th.sortable:hover { color: var(--text); }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+td.err { color: var(--failed); overflow-wrap: anywhere; min-width: 300px; }
+td.note { color: var(--muted); overflow-wrap: anywhere; min-width: 160px; }
+.results td:not(.err):not(.note) { white-space: nowrap; }
+.results th, .results td { padding: 6px 7px; }
+.results .link, td .link { overflow-wrap: normal; white-space: nowrap; }
+tbody tr:hover { background: var(--panel-2); }
+.cmd { display: inline-flex; align-items: center; gap: 6px; }
+.cmd code { background: var(--panel-2); border: 1px solid var(--line); border-radius: 6px; padding: 1px 6px; overflow-wrap: anywhere; }
+
+.btn {
+  display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 8px; cursor: pointer;
+  border: 1px solid var(--line-2); background: var(--panel); font-weight: 500; white-space: nowrap;
+}
+a.btn { color: inherit; text-decoration: none; }
+.btn:hover { background: var(--panel-2); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+.btn.primary:hover { filter: brightness(1.07); }
+.btn.small { padding: 3px 8px; font-size: 12.5px; }
+.btn.danger:hover { color: var(--failed); border-color: var(--failed); }
+.btn:disabled { opacity: .5; cursor: default; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.seg { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 3px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 9px; }
+.seg button {
+  border: 0; background: none; padding: 5px 12px; border-radius: 7px; cursor: pointer; color: var(--muted);
+  font-weight: 500; display: inline-flex; align-items: center; gap: 6px;
+}
+.seg button.on { background: var(--panel); color: var(--text); box-shadow: var(--shadow); outline: 1px solid var(--line); }
+.seg .dot { min-width: 18px; padding: 0 5px; border-radius: 99px; font-size: 11px; background: var(--failed); color: #fff; }
+
+.search { display: grid; grid-template-columns: 320px minmax(0, 1fr); gap: 16px; align-items: start; }
+.search .col > * + * { margin-top: 16px; }
+form.filters { padding: 4px 16px 16px; }
+fieldset { border: 0; padding: 0; margin: 14px 0 0; min-width: 0; }
+legend { padding: 0; font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin-bottom: 6px; }
+.field { display: block; margin-top: 8px; }
+.field > span { display: block; font-size: 12.5px; color: var(--muted); margin-bottom: 3px; }
+.row { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; }
+input[type=text], input[type=number], input[type=date], input[type=datetime-local], input[type=search], select {
+  width: 100%; padding: 6px 8px; border: 1px solid var(--line-2); border-radius: 7px; background: var(--panel); min-width: 0;
+}
+input::placeholder { color: var(--faint); }
+.check { display: flex; align-items: flex-start; gap: 8px; margin-top: 8px; cursor: pointer; }
+.check input { margin-top: 3px; }
+.hint { font-size: 12px; color: var(--faint); margin: 4px 0 0; }
+.chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.chips button {
+  border: 1px solid var(--line-2); background: var(--panel); border-radius: 99px; padding: 2px 10px;
+  font-size: 12.5px; cursor: pointer; color: var(--muted);
+}
+.chips button[aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+.ranges { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr); gap: 6px 8px; align-items: center; }
+.ranges .lbl { font-size: 12.5px; color: var(--muted); }
+.actions { display: flex; gap: 8px; margin-top: 16px; }
+.form-error { color: var(--failed); margin: 8px 0 0; min-height: 0; }
+.inline-save { display: flex; gap: 6px; }
+.inline-save input { width: 180px; }
+.opened {
+  margin: 12px 16px 0; padding: 9px 12px; border-radius: 8px; border: 1px solid var(--line);
+  background: var(--panel-2); display: flex; gap: 10px; align-items: center; flex-wrap: wrap;
+}
+.more { padding: 12px 16px; border-top: 1px solid var(--line); text-align: center; }
+
+dialog {
+  width: min(920px, calc(100vw - 32px)); max-height: calc(100vh - 48px); padding: 0; border: 1px solid var(--line);
+  border-radius: 12px; background: var(--panel); color: var(--text); box-shadow: 0 20px 50px rgba(0, 0, 0, .25);
+}
+dialog::backdrop { background: rgba(10, 14, 20, .45); }
+.dlg-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 14px 18px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--panel); }
+.dlg-body { padding: 14px 18px 20px; }
+.dlg-body > * + * { margin-top: 14px; }
+.facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px 16px; }
+.facts div span { display: block; font-size: 12px; color: var(--muted); }
+.facts div b { font-weight: 500; overflow-wrap: anywhere; }
+pre {
+  margin: 0; padding: 10px 12px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px;
+  overflow: auto; max-height: 340px; white-space: pre-wrap; overflow-wrap: anywhere;
+}
+pre.error { border-color: color-mix(in srgb, var(--failed) 50%, var(--line)); }
+details { border: 1px solid var(--line); border-radius: 8px; }
+details > summary { padding: 8px 12px; cursor: pointer; font-weight: 500; }
+details > :not(summary) { margin: 0 12px 12px; }
+.notes { margin: 0; padding-left: 18px; }
+
+/* the image of a source */
+dialog.wide { width: min(1120px, calc(100vw - 32px)); }
+.viewer { display: grid; grid-template-columns: minmax(0, 1fr) 290px; gap: 20px; align-items: start; }
+.stage {
+  position: relative; width: min(100%, 640px, calc(100vh - 190px)); aspect-ratio: 1; margin: 0 auto;
+  border-radius: 8px; overflow: hidden; border: 1px solid var(--line);
+  background: repeating-linear-gradient(45deg, #2b3039 0 5px, #1d2128 5px 10px);  /* hatched: off the image */
+}
+.stage img, .stage svg.over { position: absolute; inset: 0; width: 100%; height: 100%; }
+.stage img { image-rendering: pixelated; transition: opacity .15s; }
+.stage.busy img { opacity: .55; }
+.stage svg path, .stage svg ellipse { fill: none; vector-effect: non-scaling-stroke; }
+.stage svg.compass { position: absolute; left: 8px; bottom: 8px; width: 64px; height: 64px; }
+.stage .wait {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); max-width: 85%; padding: 8px 12px;
+  border-radius: 8px; background: rgba(10, 14, 20, .78); color: #fff; font-size: 13px; text-align: center;
+}
+.stage .wait.error { color: #ffb3b3; }
+.side > * + * { margin-top: 14px; }
+.side .facts { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.zoom { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.zoom .btn { min-width: 38px; justify-content: center; }
+.view-size { font-variant-numeric: tabular-nums; }
+.show { display: grid; gap: 2px; }
+.show .check { margin-top: 4px; align-items: center; }
+.show .check input { margin-top: 0; }
+.swatch { display: inline-block; width: 18px; height: 0; border-top: 2px solid var(--c); vertical-align: middle; }
+.swatch.dash { border-top-style: dashed; }
+.note-warn {
+  padding: 8px 12px; border-radius: 8px; border: 1px solid #d97706;
+  background: color-mix(in srgb, #d97706 12%, var(--panel)); font-size: 13px;
+}
+.link.view { color: var(--accent); font-family: inherit; font-weight: 500; }
+
+@media (max-width: 1100px) {
+  .flow { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+  .arrow { display: none; }
+}
+@media (max-width: 980px) {
+  .search, .viewer { grid-template-columns: minmax(0, 1fr); }
+  .grid3 { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 720px) {
+  .top, .tabs { padding-left: 16px; padding-right: 16px; }
+  main { padding: 16px 16px 40px; }
+  .banner { margin: 12px 16px 0; }
+  .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .kpi .value { font-size: 24px; }
+  .inline-save input { width: 130px; }
+}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <div class="logo" aria-hidden="true">✦</div>
+    <div><h1>Star/galaxy pipeline</h1><div class="muted" id="root">…</div></div>
+  </div>
+  <div class="live">
+    <span class="badge" id="runner">connecting…</span>
+    <span class="muted small" id="fresh"></span>
+    <label class="switch"><input type="checkbox" id="auto" checked> Auto-refresh</label>
+    <button class="btn small" id="refresh" type="button">Refresh</button>
+  </div>
+</header>
+<nav class="tabs">
+  <a href="#overview" data-tab="overview">Overview</a>
+  <a href="#steps" data-tab="steps">Steps</a>
+  <a href="#search" data-tab="search">Search files</a>
+  <a href="#sources" data-tab="sources">Search sources</a>
+</nav>
+<div class="banner" id="banner" role="alert" hidden></div>
+<main>
+  <section class="tab" id="tab-overview"></section>
+  <section class="tab" id="tab-steps" hidden></section>
+  <section class="tab" id="tab-search" hidden>
+    <div class="search">
+      <div class="col">
+        <div class="card"><form class="filters" id="filter-form" autocomplete="off"></form></div>
+        <div class="card" id="saved-filters"></div>
+      </div>
+      <div class="col">
+        <div class="card" id="results"></div>
+        <div class="card" id="saved-searches"></div>
+      </div>
+    </div>
+  </section>
+  <section class="tab" id="tab-sources" hidden>
+    <div class="search">
+      <div class="col">
+        <div class="card"><form class="filters" id="src-form" autocomplete="off"></form></div>
+        <div class="card" id="src-saved-filters"></div>
+      </div>
+      <div class="col">
+        <div class="card" id="src-results"></div>
+        <div class="card" id="src-saved-searches"></div>
+      </div>
+    </div>
+  </section>
+</main>
+<dialog id="detail" aria-labelledby="detail-title"></dialog>
+<script>
+"use strict";
+const STATUSES = ["pending", "processing", "failed", "completed"];
+const LABEL = {pending: "Pending", processing: "Being processed", failed: "Failed", completed: "Completed"};
+const STEPS = ["01_split", "02_detect", "03_psf", "04_classify", "05_assemble"];
+const TITLES = {"01_split": "Split", "02_detect": "Detect", "03_psf": "PSF", "04_classify": "Classify", "05_assemble": "Assemble"};
+const FOLDER = {pending: "input/", processing: "work/", failed: "failed/", completed: "processed/"};
+const RECENT = 10;
+const RANGES = [  // [field, label, unit, decimals]
+  ["exptime", "Exposure time", "s", 1], ["airmass", "Airmass", "", 3], ["fwhm", "Seeing (PSF FWHM)", "″", 2],
+  ["psf_stars", "PSF stars", "", 0], ["sources", "Sources", "", 0], ["star_pct", "Point sources", "%", 1],
+  ["zero_point", "Zero point", "mag", 3], ["pixel_scale", "Pixel scale", "″/px", 3],
+];
+const WITHIN = [["", "Any time"], ["1", "Last hour"], ["24", "Last 24 hours"], ["168", "Last 7 days"],
+                ["720", "Last 30 days"], ["custom", "Between…"]];
+const PAGE = 250;
+
+const S = {
+  tab: "overview", step: "01_split", status: null, skew: 0, error: null, loading: false,
+  filter: blankFilter(), cone: {ra: "", dec: "", radius: ""}, customDates: false,
+  result: null, opened: null, sort: {key: "updated", dir: -1}, shown: PAGE, searched: false,
+  filters: [], searches: [],
+};
+
+function blankFilter() {
+  return {scope: "images", text: "", stages: [], statuses: [], latest_only: true, updated_within_hours: null,
+          updated_from: null, updated_to: null, instrument: [], band: [], object: "", observed_from: "",
+          observed_to: "", ccd: "", weight: "any", cone: null, ranges: {}};
+}
+
+// --- helpers -----------------------------------------------------------------------------------------------
+const $ = sel => document.querySelector(sel);
+
+/** Element from tag, properties and children. Strings always become text: no markup from the data. */
+function h(tag, props, ...kids) {
+  const el = document.createElement(tag);
+  let value;
+  for (const [k, v] of Object.entries(props || {})) {
+    if (v == null || v === false) continue;
+    if (k === "class") el.className = v;
+    else if (k === "style") for (const [p, s] of Object.entries(v)) p.startsWith("--") ? el.style.setProperty(p, s) : el.style[p] = s;
+    else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else if (k === "value") value = v;
+    else if (k === "checked" || k === "disabled") el[k] = true;
+    else el.setAttribute(k, v === true ? "" : v);
+  }
+  const add = kid => {
+    if (kid == null || kid === false) return;
+    if (Array.isArray(kid)) kid.forEach(add);
+    else el.append(kid instanceof Node ? kid : String(kid));
+  };
+  kids.forEach(add);
+  if (value !== undefined) el.value = value;
+  return el;
+}
+
+/** Replace the children of el; null and false are left out (replaceChildren would show them as text). */
+const put = (el, ...kids) => el.replaceChildren(...kids.flat(Infinity).filter(k => k != null && k !== false));
+
+async function api(path, options = {}) {
+  const r = await fetch(path, {...options, headers: {"Content-Type": "application/json"}});
+  let data;
+  try { data = await r.json(); } catch { data = {error: `${r.status} ${r.statusText}`}; }
+  if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`);
+  return data;
+}
+
+const nf = new Intl.NumberFormat();
+const int = n => n == null ? "—" : nf.format(n);
+const fixed = (n, d) => n == null || n === "" ? "—" : Number(n).toFixed(d);
+const now = () => Date.now() / 1000 + S.skew;
+const plural = (n, word) => `${int(n)} ${word}${n === 1 ? "" : "s"}`;
+function bytes(b) {
+  if (b == null) return "";
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  let i = 0;
+  while (b >= 1024 && i < units.length - 1) { b /= 1024; i++; }
+  return `${b.toFixed(i ? 1 : 0)} ${units[i]}`;
+}
+function ago(t) {
+  const s = Math.max(0, now() - t);
+  if (s < 45) return "just now";
+  if (s < 3600) return `${Math.round(s / 60)} min ago`;
+  if (s < 86400) return `${Math.round(s / 3600)} h ago`;
+  return `${Math.round(s / 86400)} d ago`;
+}
+function duration(s) {
+  s = Math.max(0, Math.round(s));
+  if (s < 60) return `${s} s`;
+  if (s < 3600) return `${Math.floor(s / 60)} min ${s % 60} s`;
+  return `${Math.floor(s / 3600)} h ${Math.floor(s % 3600 / 60)} min`;
+}
+const when = t => new Date(t * 1000).toLocaleString();
+const time = t => h("time", {datetime: new Date(t * 1000).toISOString(), title: when(t)}, ago(t));
+const chip = status => h("span", {class: `chip s-${status}`}, LABEL[status] || status);
+const stepTitle = step => TITLES[step] || step;
+const stepName = step => step ? `${step.slice(0, 2)} ${stepTitle(step)}` : "—";
+function localInput(t) {  // epoch -> value of a datetime-local input, in local time
+  if (t == null) return "";
+  const d = new Date(t * 1000);
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+}
+function download(name, text, type) {  // text: a string or a Blob
+  const url = URL.createObjectURL(new Blob([text], {type}));
+  const a = h("a", {href: url, download: name});
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+async function copy(text, button) {
+  try { await navigator.clipboard.writeText(text); button.textContent = "Copied"; }
+  catch { button.textContent = "Select and copy"; }
+  setTimeout(() => { button.textContent = "Copy"; }, 1500);
+}
+function failure(message) {
+  const b = $("#banner");
+  b.hidden = !message;
+  b.textContent = message || "";
+}
+
+// --- status ------------------------------------------------------------------------------------------------
+async function loadStatus() {
+  if (S.loading) return;
+  S.loading = true;
+  try {
+    const st = await api("/api/status");
+    S.skew = st.now - Date.now() / 1000;
+    S.status = st;
+    S.error = null;
+    failure(null);
+  } catch (e) {
+    S.error = e.message;
+    failure(`Can't reach the pipeline's status page: ${e.message}. Showing the last data received.`);
+  } finally {
+    S.loading = false;
+  }
+  renderHeader();
+  if (S.tab === "overview") renderOverview();
+  if (S.tab === "steps") renderSteps();
+  if (S.tab === "search") renderForm();
+}
+
+function renderHeader() {
+  const st = S.status;
+  const runner = $("#runner");
+  if (S.error) {
+    runner.className = "badge offline";
+    runner.textContent = "No connection";
+  } else if (st) {
+    const text = {watching: "Watching the inbox", running: "A run is processing", stopping: "Stopping",
+                  idle: "Not running: nothing is processed"};
+    runner.className = `badge ${st.runner}`;
+    runner.textContent = text[st.runner] || st.runner;
+    $("#root").textContent = st.root;
+  }
+  $("#fresh").textContent = st ? `updated ${ago(st.taken)}` : "";
+}
+
+function kpis(counts, sub) {
+  return h("div", {class: "kpis"}, STATUSES.map(s => h("div", {class: `card kpi s-${s}`},
+    h("div", {class: "label"}, LABEL[s]),
+    h("div", {class: "value"}, int(counts[s])),
+    h("div", {class: "sub"}, sub(s)))));
+}
+
+function bar(counts) {
+  const total = STATUSES.reduce((n, s) => n + (counts[s] || 0), 0);
+  return h("div", {class: "bar", role: "img",
+                   "aria-label": STATUSES.map(s => `${counts[s] || 0} ${LABEL[s].toLowerCase()}`).join(", ")},
+    total ? STATUSES.map(s => counts[s] ? h("span", {class: `s-${s}`, style: {flexGrow: counts[s]}}) : null) : null);
+}
+
+function flow(steps) {
+  return h("div", {class: "flow"}, steps.map((s, i) => [
+    i ? h("div", {class: "arrow", "aria-hidden": "true"}, "→") : null,
+    h("button", {class: "stepcard", type: "button", onclick: () => go(`steps/${s.step}`),
+                 title: `${s.step}: ${s.description}`},
+      h("div", {class: "stepnum"}, s.step),
+      h("div", {class: "steptitle"}, s.title),
+      h("div", {class: "stepunit muted"}, `counts ${s.unit}`),
+      bar(s.counts),
+      h("div", {class: "minis"}, STATUSES.map(k =>
+        h("span", {class: `mini s-${k}`, title: LABEL[k]}, int(s.counts[k]))))),
+  ]));
+}
+
+function listCard(title, rows, status, meta) {
+  return h("div", {class: "card"},
+    h("div", {class: "card-head"}, h("h3", {}, title), chip(status)),
+    rows.length
+      ? h("ul", {class: "list"}, rows.map(r => h("li", {},
+          h("div", {class: "main"}, h("button", {class: "link", type: "button", onclick: () => open(r)}, r.name),
+            h("div", {class: "meta"}, meta(r, status))),
+          status === "processing" && r.kind !== "exposure"
+            ? h("span", {class: "when", title: `since ${when(r.updated)}`}, duration(now() - r.updated))
+            : time(r.updated))))
+      : h("div", {class: "empty"}, "Nothing here."));
+}
+
+function exposureMeta(r, status) {
+  const bits = [];
+  if (status === "pending") bits.push(r.upload ? `${r.upload} in the inbox` : "in the inbox");
+  if (status === "processing") {
+    const stages = Object.entries(r.stage_counts || {}).map(([step, n]) => `${stepName(step)} ×${n}`);
+    bits.push(stages.length ? stages.join(", ") : r.step === "01_split" ? "being split" : "in progress");
+    if (r.parts) bits.push(`${r.done}/${r.parts} images done`);
+  }
+  if (status === "completed") {
+    if (r.parts) bits.push(plural(r.parts, "image"));
+    if (r.sources != null) bits.push(`${int(r.sources)} sources (${fixed(r.star_pct, 0)}% point)`);
+  }
+  if (status === "failed" && r.error) bits.push(r.error);
+  for (const k of ["instrument", "band", "object"]) if (r[k] && status !== "failed") bits.push(r[k]);
+  return bits.join(" · ");
+}
+
+function recordMeta(r, status) {
+  const bits = [];
+  if (r.note) bits.push(r.note);
+  if (status === "failed" && r.error) bits.push(r.error);
+  if (r.kind === "upload") {
+    if (r.size != null) bits.push(bytes(r.size) + (r.weight ? " + weight map" : ""));
+    if (r.parts) bits.push(plural(r.parts, "image"));
+  } else if (r.ccd != null && r.parts > 1) bits.push(`CCD ${r.ccd} of ${r.exposure}`);
+  if (r.fwhm != null) bits.push(`FWHM ${fixed(r.fwhm, 2)}″`);
+  if (r.sources != null) bits.push(`${int(r.sources)} sources`);
+  if (r.instrument && status !== "failed") bits.push(r.instrument);
+  return bits.join(" · ");
+}
+
+function failedCard(rows, kind) {
+  const exposure = kind === "exposure";
+  return h("div", {class: "card"},
+    h("div", {class: "card-head"}, h("h3", {}, "Failed", h("span", {class: "count"}, int(rows.length))),
+      exposure ? h("span", {class: "muted small"}, "an exposure waits until its failed file is retried")
+               : h("span", {class: "muted small"}, "retry puts a file back in the step's input/")),
+    rows.length
+      ? h("div", {class: "table-wrap"}, h("table", {},
+          h("thead", {}, h("tr", {}, h("th", {}, "File"), h("th", {}, exposure ? "What failed" : "Kind"), h("th", {}, "Error"),
+                                     h("th", {}, "Failed"), exposure ? null : h("th", {}, "Retry"))),
+          h("tbody", {}, rows.map(r => h("tr", {},
+            h("td", {}, h("button", {class: "link", type: "button", onclick: () => open(r)}, r.name)),
+            h("td", {}, exposure ? failedPart(r) : r.kind),
+            h("td", {class: "err"}, r.error || "—"),
+            h("td", {class: "when"}, time(r.updated)),
+            exposure ? null : h("td", {}, retryCommand(r.step, r.name)))))))
+      : h("div", {class: "empty"}, "No failures."));
+}
+
+function failedPart(r) {
+  if (!r.failed) return "the upload";
+  const active = Object.values(r.stage_counts || {}).reduce((a, b) => a + b, 0) - r.failed;
+  return `${r.failed} of ${r.parts} failed` + (active > 0 ? `, ${active} in progress` : "");
+}
+
+function legend() {
+  return h("span", {class: "minis legend"}, STATUSES.map(s => h("span", {class: `mini s-${s}`}, LABEL[s].toLowerCase())));
+}
+
+function retryCommand(step, name) {
+  const text = `pipeline.py retry ${step} ${/^[A-Za-z0-9._+-]+$/.test(name) ? name : `'${name.replaceAll("'", `'\\''`)}'`}`;
+  const button = h("button", {class: "btn small", type: "button", onclick: e => copy(text, e.currentTarget)}, "Copy");
+  return h("span", {class: "cmd"}, h("code", {}, text), button);
+}
+
+function renderOverview() {
+  const st = S.status;
+  if (!st) return;
+  const o = st.overall;
+  const sources = o.sources.sources
+    ? h("p", {class: "muted small"}, `Completed exposures: ${int(o.sources.sources)} sources classified, `
+        + `${int(o.sources.stars)} point sources (stars) and ${int(o.sources.galaxies)} extended (galaxies).`)
+    : null;
+  const notes = [...st.notes];
+  if (!st.models.length) notes.unshift("No model in models/: every upload fails in 01_split until the training process installs one (models/<instrument>/combined.pkl).");
+  put($("#tab-overview"), 
+    h("div", {class: "section-head"}, h("h2", {}, "Uploads"),
+      h("p", {class: "muted"}, "One per file dropped in the inbox (one exposure). Images: one per CCD, in the steps' queues.")),
+    kpis(o.counts, s => `${plural(o.images[s], "image")} ${s === "completed" ? "done" : s === "pending" ? "queued" : s === "processing" ? "running" : "failed"}`),
+    sources,
+    h("div", {class: "section-head"}, h("h2", {}, "Steps"),
+      h("p", {class: "muted"}, `Models installed: ${st.models.join(", ") || "none"}.`), legend()),
+    flow(st.steps),
+    h("div", {class: "grid3"}, ["pending", "processing", "completed"].map(s =>
+      listCard(`Last ${RECENT} ${LABEL[s].toLowerCase()}`, o.recent[s], s, exposureMeta))),
+    failedCard(o.failed, "exposure"),
+    notes.length ? h("div", {class: "card"}, h("div", {class: "card-head"}, h("h3", {}, "Notes")),
+      h("div", {class: "card-body"}, h("ul", {class: "notes"}, notes.map(n => h("li", {}, n))))) : null);
+}
+
+function renderSteps() {
+  const st = S.status;
+  if (!st) return;
+  const step = st.steps.find(s => s.step === S.step) || st.steps[0];
+  const where = s => step.step === "01_split" && s === "pending" ? "in the inbox" : `in ${step.step}/${FOLDER[s]}`;
+  put($("#tab-steps"), 
+    h("div", {class: "seg", role: "tablist"}, st.steps.map(s => h("button", {
+        class: s.step === step.step ? "on" : null, type: "button", role: "tab",
+        "aria-selected": String(s.step === step.step), onclick: () => go(`steps/${s.step}`)},
+      `${s.step.slice(0, 2)} ${s.title}`,
+      s.counts.failed ? h("span", {class: "dot", title: `${s.counts.failed} failed`}, s.counts.failed) : null))),
+    h("div", {class: "section-head"}, h("h2", {}, `${step.step} · ${step.title}`),
+      h("p", {class: "muted"}, `${step.description}. Counts ${step.unit}.`)),
+    kpis(step.counts, where),
+    h("div", {class: "grid3"}, ["pending", "processing", "completed"].map(s =>
+      listCard(`Last ${RECENT} ${LABEL[s].toLowerCase()}`, step.recent[s], s, recordMeta))),
+    failedCard(step.failed, "record"));
+}
+
+// --- details -----------------------------------------------------------------------------------------------
+function open(row) {
+  if (row.kind === "exposure") return openExposure(row);
+  return openUnit(row.step, row.folder, row.name);
+}
+
+function dialog(title, sub, ...body) {
+  const d = $("#detail");
+  d.classList.remove("wide");
+  put(d,
+    h("div", {class: "dlg-head"},
+      h("div", {}, h("h2", {id: "detail-title", class: "mono"}, title), h("div", {class: "muted small"}, sub)),
+      h("button", {class: "btn small", type: "button", onclick: () => d.close()}, "Close")),
+    h("div", {class: "dlg-body"}, body));
+  if (!d.open) d.showModal();
+}
+$("#detail").addEventListener("click", e => { if (e.target === e.currentTarget) e.currentTarget.close(); });
+
+function facts(pairs) {
+  return h("div", {class: "facts"}, pairs.filter(([, v]) => v != null && v !== "").map(([k, v]) =>
+    h("div", {}, h("span", {}, k), h("b", {}, v))));
+}
+
+function rowFacts(r) {
+  return facts([
+    ["Instrument", r.instrument], ["Telescope", r.telescope], ["Band", r.band], ["Object", r.object],
+    ["Observed (UTC)", r.date_obs], ["Exposure time", r.exptime != null ? `${r.exptime} s` : null],
+    ["Airmass", r.airmass != null ? fixed(r.airmass, 3) : null],
+    ["Centre (RA, Dec)", r.ra != null ? `${fixed(r.ra, 4)}°, ${fixed(r.dec, 4)}°` : null],
+    ["Size", r.naxis1 ? `${r.naxis1} × ${r.naxis2} px` : null],
+    ["Pixel scale", r.pixel_scale != null ? `${fixed(r.pixel_scale, 3)} ″/px` : null],
+    ["Zero point", r.zero_point != null ? `${fixed(r.zero_point, 3)} mag` : null],
+    ["Weight map", r.weight == null ? null : r.weight ? "yes" : "no"],
+    ["CCD", r.ccd != null ? `${r.ccd}${r.parts ? ` (of ${r.parts})` : ""}` : null],
+    ["Seeing (PSF FWHM)", r.fwhm != null ? `${fixed(r.fwhm, 2)} ″` : null], ["PSF stars", r.psf_stars],
+    ["Sources", r.sources != null ? int(r.sources) : null],
+    ["Point / extended / undefined", r.stars != null ? `${int(r.stars)} / ${int(r.galaxies)} / ${int(r.undefined)}` : null],
+  ]);
+}
+
+function openExposure(r) {
+  const failedKey = r.error_key ? r.error_key.split("/") : null;
+  dialog(r.name, `exposure · ${r.upload || ""}`,
+    h("div", {}, chip(r.status), " ",
+      h("span", {class: "muted"}, r.parts ? `${r.done}/${r.parts} images done` : "", r.failed ? `, ${r.failed} failed` : "",
+        r.status === "processing" && Object.keys(r.stage_counts || {}).length
+          ? ` · ${Object.entries(r.stage_counts).map(([s, n]) => `${stepName(s)} ×${n}`).join(", ")}` : "")),
+    r.error ? h("pre", {class: "error"}, r.error) : null,
+    r.output ? h("p", {}, "Catalog: ", h("code", {}, `output/${r.name}/${r.name}_cat.fits`)) : null,
+    rowFacts(r),
+    h("div", {class: "actions"},
+      h("button", {class: "btn", type: "button", onclick: () => {
+        $("#detail").close();
+        useFilter({text: r.name});
+        S.searched = true;
+        go("search");
+        runSearch();
+      }}, "Show its files"),
+      h("button", {class: "btn", type: "button", onclick: () => showSources({exposures: [r.name]})}, "Show its sources"),
+      failedKey ? h("button", {class: "btn", type: "button",
+                               onclick: () => openUnit(failedKey[0], failedKey[1], failedKey.slice(2).join("/"))},
+                    "Open the failed file") : null));
+}
+
+async function openUnit(step, folder, name) {
+  let d;
+  try {
+    d = await api(`/api/unit?${new URLSearchParams({step, folder, name})}`);
+  } catch (e) {
+    return dialog(name, `${step}/${folder}`, h("pre", {class: "error"}, e.message));
+  }
+  const item = d.item;
+  const history = item?.history || [];
+  const extras = entry => Object.entries(entry).filter(([k]) => !["step", "start", "seconds", "status", "error", "model_sha256"].includes(k))
+    .map(([k, v]) => `${k}: ${typeof v === "number" ? Math.round(v * 1000) / 1000 : v}`).join(", ");
+  const fits = item ? {...item, ...(item.fits || {}), ccd: item.part} : null;
+  dialog(name, `${step}/${folder}/${name}`,
+    h("div", {}, chip(d.status), " ", h("span", {class: "muted"}, `since ${when(d.updated)}`)),
+    d.retry ? h("p", {class: "cmd"}, "Retry: ", retryCommand(step, name)) : null,
+    item && step !== "01_split" ? h("div", {class: "actions", style: {marginTop: "10px"}},
+      h("button", {class: "btn small", type: "button", onclick: () => showSources({images: [name]})}, "Show its sources")) : null,
+    d.error_log ? h("pre", {class: "error"}, d.error_log) : null,
+    d.file ? facts([["Size", bytes(d.file.size)], ["Modified", when(d.file.modified)],
+                    ["Symlink", d.file.symlink ? "yes" : null]]) : null,
+    fits ? rowFacts({...fits, ...lastResults(history, fits.pixel_scale)}) : null,
+    history.length ? h("div", {class: "table-wrap"}, h("table", {},
+      h("thead", {}, h("tr", {}, ["Step", "Status", "Started", "Seconds", "Results"].map(t => h("th", {}, t)))),
+      h("tbody", {}, history.map(e => h("tr", {},
+        h("td", {}, stepName(e.step)), h("td", {}, chip(e.status === "ok" ? "completed" : "failed")),
+        h("td", {class: "when"}, e.start ? new Date(e.start).toLocaleString() : "—"),
+        h("td", {class: "num"}, fixed(e.seconds, 1)),
+        h("td", {class: e.error ? "err" : "note"}, e.error || extras(e) || ""))))))
+      : null,
+    d.images?.length ? h("details", {}, h("summary", {}, `Images in this upload (${d.images.length})`),
+      h("div", {class: "table-wrap"}, h("table", {},
+        h("thead", {}, h("tr", {}, ["Image", "CCD", "Instrument", "Band", "Object"].map(t => h("th", {}, t)))),
+        h("tbody", {}, d.images.map(i => h("tr", {}, h("td", {class: "mono"}, i.name), h("td", {class: "num"}, i.part),
+          h("td", {}, i.instrument), h("td", {}, i.fits?.band || "—"), h("td", {}, i.fits?.object || "—"))))))) : null,
+    Object.entries(d.logs || {}).map(([log, text]) => h("details", {}, h("summary", {}, log), h("pre", {}, text || "(empty)"))),
+    d.files?.length ? h("details", {}, h("summary", {}, `Files (${d.files.length})`),
+      h("pre", {}, d.files.map(f => `${f.path}  ${bytes(f.size)}`).join("\n"))) : null);
+}
+
+function lastResults(history, scale) {
+  const ok = {};
+  for (const e of history) if (e.status === "ok") ok[e.step] = e;
+  const psf = ok["03_psf"] || {}, cls = ok["04_classify"] || {};
+  return {fwhm: psf.psf_fwhm_px != null && scale != null ? psf.psf_fwhm_px * scale : null, psf_stars: psf.psf_stars,
+          sources: cls.sources, stars: cls.point_source, galaxies: cls.spread_source, undefined: cls.undefined};
+}
+
+// --- search ------------------------------------------------------------------------------------------------
+function chips(options, selected, onchange) {
+  const all = [...options];
+  for (const v of selected) if (!all.some(([o]) => o === v)) all.push([v, v]);
+  if (!all.length) return h("p", {class: "hint"}, "None seen yet.");
+  return h("div", {class: "chips"}, all.map(([v, label]) => h("button", {
+    type: "button", "aria-pressed": String(selected.includes(v)), onclick: e => {
+      const i = selected.indexOf(v);
+      if (i >= 0) selected.splice(i, 1); else selected.push(v);
+      e.currentTarget.setAttribute("aria-pressed", String(i < 0));
+      onchange?.();
+    }}, label)));
+}
+
+const field = (label, ...control) => h("label", {class: "field"}, h("span", {}, label), control);
+// Not a <label>: clicking its text would press the first chip.
+const group = (label, ...control) => h("div", {class: "field", role: "group", "aria-label": label}, h("span", {}, label), control);
+const text = (value, set, placeholder) => h("input", {type: "text", value, placeholder, oninput: e => set(e.target.value)});
+
+function renderForm() {
+  const f = S.filter;
+  const facet = k => (S.status?.facets?.[k] || []).map(v => [v, v]);
+  const within = f.updated_within_hours != null ? String(f.updated_within_hours)
+    : f.updated_from != null || f.updated_to != null || S.customDates ? "custom" : "";
+  const rangeInput = (key, i) => h("input", {
+    type: "number", step: "any", placeholder: i ? "max" : "min", "aria-label": `${key} ${i ? "max" : "min"}`,
+    value: f.ranges[key]?.[i] ?? "", oninput: e => {
+      const bounds = f.ranges[key] || [null, null];
+      bounds[i] = e.target.value === "" ? null : Number(e.target.value);
+      if (bounds[0] == null && bounds[1] == null) delete f.ranges[key]; else f.ranges[key] = bounds;
+    }});
+  put($("#filter-form"), 
+    h("fieldset", {}, h("legend", {}, "Look for"),
+      h("div", {class: "seg"}, [["images", "Files in each step"], ["exposures", "Exposures"]].map(([v, label]) =>
+        h("button", {type: "button", class: f.scope === v ? "on" : null, onclick: () => { f.scope = v; renderForm(); }}, label))),
+      h("p", {class: "hint"}, f.scope === "images"
+        ? "One row per file and step: uploads in 01, images (CCDs) in 02 to 05."
+        : "One row per upload, with its overall status."),
+      field("Name contains", text(f.text, v => f.text = v, "exposure, image or upload name"))),
+    h("fieldset", {}, h("legend", {}, "Stage"),
+      chips(STEPS.map(s => [s, stepName(s)]), f.stages),
+      f.scope === "images" ? h("label", {class: "check"},
+        h("input", {type: "checkbox", checked: f.latest_only, onchange: e => f.latest_only = e.target.checked}),
+        h("span", {}, "Latest stage of each file only",
+          h("span", {class: "hint", style: {display: "block"}}, "Off: also the processed/ copies left in earlier steps."))) : null),
+    h("fieldset", {}, h("legend", {}, "Status"), chips(STATUSES.map(s => [s, LABEL[s]]), f.statuses)),
+    h("fieldset", {}, h("legend", {}, "Date / time"),
+      field("Last change (claimed, finished, failed…)",
+        h("select", {value: within, onchange: e => {
+          const v = e.target.value;
+          S.customDates = v === "custom";
+          f.updated_within_hours = v && v !== "custom" ? Number(v) : null;
+          if (v !== "custom") f.updated_from = f.updated_to = null;
+          renderForm();
+        }}, WITHIN.map(([v, label]) => h("option", {value: v}, label)))),
+      within === "custom" ? h("div", {class: "row"},
+        field("From", h("input", {type: "datetime-local", value: localInput(f.updated_from),
+          onchange: e => f.updated_from = e.target.value ? Date.parse(e.target.value) / 1000 : null})),
+        field("To", h("input", {type: "datetime-local", value: localInput(f.updated_to),
+          onchange: e => f.updated_to = e.target.value ? Date.parse(e.target.value) / 1000 : null}))) : null),
+    h("fieldset", {}, h("legend", {}, "FITS data"),
+      group("Instrument (INSTRUME)", chips(facet("instrument"), f.instrument)),
+      group("Band (FILTER01 / FILTER)", chips(facet("band"), f.band)),
+      field("Object contains (OBJECT)", text(f.object, v => f.object = v, "e.g. RXJ1053")),
+      h("div", {class: "row"},
+        field("Observed from", h("input", {type: "date", value: f.observed_from, onchange: e => f.observed_from = e.target.value})),
+        field("to (DATE-OBS)", h("input", {type: "date", value: f.observed_to, onchange: e => f.observed_to = e.target.value}))),
+      h("div", {class: "row"},
+        field("CCD (DET-ID)", text(f.ccd, v => f.ccd = v.trim(), "0-3,7")),
+        field("Weight map", h("select", {value: f.weight, onchange: e => f.weight = e.target.value},
+          [["any", "Any"], ["yes", "With"], ["no", "Without"]].map(([v, l]) => h("option", {value: v}, l))))),
+      field("Sky position: RA, Dec, radius (degrees; RA also hh:mm:ss)",
+        h("div", {class: "row"},
+          text(S.cone.ra, v => S.cone.ra = v, "RA"), text(S.cone.dec, v => S.cone.dec = v, "Dec"),
+          text(S.cone.radius, v => S.cone.radius = v, "0.5°")))),
+    h("fieldset", {}, h("legend", {}, "Measurements"),
+      h("div", {class: "ranges"}, RANGES.map(([key, label, unit]) => [
+        h("span", {class: "lbl"}, unit ? `${label} (${unit})` : label), rangeInput(key, 0), rangeInput(key, 1)]))),
+    h("div", {class: "actions"},
+      h("button", {class: "btn primary", type: "submit"}, "Search"),
+      h("button", {class: "btn", type: "button", onclick: () => {
+        S.filter = blankFilter(); S.cone = {ra: "", dec: "", radius: ""}; S.customDates = false; renderForm();
+      }}, "Reset")),
+    h("p", {class: "form-error", id: "form-error", role: "alert"}));
+}
+
+function angle(textValue, hours) {  // "163.45" or "10:53:46.9" (hours for RA) -> degrees
+  const t = textValue.trim();
+  if (!t) return null;
+  if (/^[+-]?\d+(\.\d*)?$/.test(t) || /^[+-]?\.\d+$/.test(t)) return Number(t);
+  const m = t.match(/^([+-])?(\d+)[:\sh°d]+(\d+)(?:[:\sm']+(\d+(?:\.\d*)?))?[s"″]?$/);
+  if (!m) return NaN;
+  const value = (Number(m[2]) + Number(m[3]) / 60 + Number(m[4] || 0) / 3600) * (hours ? 15 : 1);
+  return m[1] === "-" ? -value : value;
+}
+
+function builtFilter() {
+  const f = structuredClone(S.filter);
+  const ra = angle(S.cone.ra, true), dec = angle(S.cone.dec, false);
+  const radius = S.cone.radius.trim() ? Number(S.cone.radius.replace(/[°d]$/, "")) : 0.5;
+  if (ra == null && dec == null) f.cone = null;
+  else if ([ra, dec, radius].some(v => v == null || Number.isNaN(v)) || radius <= 0 || Math.abs(dec) > 90)
+    throw new Error("Sky position: give RA and Dec (degrees, or hh:mm:ss and dd:mm:ss) and a radius > 0 in degrees.");
+  else f.cone = {ra, dec, radius};
+  if (f.ccd && !/^\s*\d+\s*(-\s*\d+\s*)?(,\s*\d+\s*(-\s*\d+\s*)?)*$/.test(f.ccd))
+    throw new Error("CCD: numbers and ranges, like 0-3,7.");
+  return f;
+}
+
+function useFilter(saved) {
+  S.filter = {...blankFilter(), ...structuredClone(saved)};
+  const c = S.filter.cone;
+  S.cone = c ? {ra: String(c.ra), dec: String(c.dec), radius: String(c.radius)} : {ra: "", dec: "", radius: ""};
+  S.customDates = S.filter.updated_within_hours == null && (S.filter.updated_from != null || S.filter.updated_to != null);
+  renderForm();
+}
+
+async function runSearch() {
+  let f;
+  try {
+    f = builtFilter();
+  } catch (e) {
+    $("#form-error").textContent = e.message;
+    return;
+  }
+  $("#form-error").textContent = "";
+  try {
+    S.result = await api("/api/search", {method: "POST", body: JSON.stringify(f)});
+    S.opened = null;
+    S.shown = PAGE;
+    S.searched = true;
+  } catch (e) {
+    $("#form-error").textContent = e.message;
+    return;
+  }
+  renderResults();
+}
+
+const COLUMNS = {
+  name: ["File", r => h("button", {class: "link", type: "button", onclick: () => open(r)}, r.name)],
+  step: ["Stage", r => r.kind === "exposure" ? (r.stages || []).map(stepName).join(", ") || "—" : stepName(r.step)],
+  status: ["Status", r => chip(r.status)],
+  progress: ["Images", r => r.parts ? `${r.done}/${r.parts}` : "—", true],
+  updated: ["Last change", r => time(r.updated)],
+  instrument: ["Instrument", r => r.instrument || "—"],
+  band: ["Band", r => r.band || "—"],
+  object: ["Object", r => r.object || "—"],
+  date_obs: ["Observed (UTC)", r => r.date_obs ? r.date_obs.replace("T", " ").slice(0, 19) : "—"],
+  ccd: ["CCD", r => r.ccd ?? "—", true],
+  exptime: ["Exp. (s)", r => fixed(r.exptime, 0), true],
+  airmass: ["Airmass", r => fixed(r.airmass, 2), true],
+  fwhm: ["FWHM (″)", r => fixed(r.fwhm, 2), true],
+  sources: ["Sources", r => int(r.sources), true],
+  star_pct: ["Point %", r => fixed(r.star_pct, 1), true],
+  error: ["Error / note", r => r.error || r.note || ""],
+};
+const LAYOUT = {
+  images: ["name", "step", "status", "updated", "instrument", "band", "object", "date_obs", "ccd", "exptime",
+           "airmass", "fwhm", "sources", "star_pct", "error"],
+  exposures: ["name", "status", "step", "progress", "updated", "instrument", "band", "object", "date_obs", "exptime",
+              "airmass", "fwhm", "sources", "star_pct", "error"],
+};
+const SORT_KEY = {progress: r => r.parts ? r.done / r.parts : -1, step: r => (r.stages || [r.step]).join(),
+                  status: r => STATUSES.indexOf(r.status), error: r => r.error || r.note || ""};
+
+function sortedRows(rows) {
+  const {key, dir} = S.sort;
+  const value = SORT_KEY[key] || (r => r[key]);
+  return [...rows].sort((a, b) => {
+    const x = value(a), y = value(b);
+    if (x == null || x === "") return 1;
+    if (y == null || y === "") return -1;
+    return (typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y))) * dir;
+  });
+}
+
+function renderResults() {
+  const box = $("#results");
+  const res = S.result;
+  if (!res) {
+    put(box, h("div", {class: "card-head"}, h("h3", {}, "Results")),
+      h("div", {class: "empty"}, "Set a filter and press Search."));
+    return;
+  }
+  const scope = res.filter.scope;
+  const unit = scope === "exposures" ? "exposure" : "file";
+  const nameInput = h("input", {type: "text", placeholder: "name these results", "aria-label": "Name for the saved results"});
+  const rows = sortedRows(res.rows);
+  const cols = LAYOUT[scope];
+  put(box,
+    h("div", {class: "card-head"},
+      h("h3", {}, "Results", h("span", {class: "count"}, `${plural(res.total, unit)}${res.truncated ? `, first ${int(res.rows.length)} shown` : ""}`)),
+      h("div", {class: "actions", style: {marginTop: 0, flexWrap: "wrap"}},
+        h("button", {class: "btn small", type: "button", onclick: () => exportCsv(res)}, "Export CSV"),
+        h("button", {class: "btn small", type: "button", onclick: () => exportJson(res)}, "Export JSON"),
+        h("form", {class: "inline-save", onsubmit: e => { e.preventDefault(); saveSearch(nameInput.value, res.filter); }},
+          nameInput, h("button", {class: "btn small primary", type: "submit"}, "Save results")))),
+    S.opened ? h("div", {class: "opened"},
+      h("span", {}, "Saved search ", h("b", {}, S.opened.name), ` from ${when(S.opened.saved)}: these are the results as they were then.`),
+      h("button", {class: "btn small", type: "button", onclick: () => { useFilter(S.opened.filter); runSearch(); }}, "Run it again now"),
+      h("button", {class: "btn small", type: "button", onclick: () => { S.opened = null; S.result = null; renderResults(); }}, "Close")) : null,
+    rows.length ? h("div", {class: "table-wrap"}, h("table", {class: "results"},
+      h("thead", {}, h("tr", {}, cols.map(c => {
+        const [label, , num] = COLUMNS[c];
+        const on = S.sort.key === c;
+        return h("th", {class: `sortable${num ? " num" : ""}`, "aria-sort": on ? (S.sort.dir > 0 ? "ascending" : "descending") : null,
+                        onclick: () => { S.sort = {key: c, dir: on ? -S.sort.dir : (c === "updated" ? -1 : 1)}; renderResults(); }},
+          label, on ? (S.sort.dir > 0 ? " ↑" : " ↓") : "");
+      }))),
+      h("tbody", {}, rows.slice(0, S.shown).map(r => h("tr", {}, cols.map(c => {
+        const [, cell, num] = COLUMNS[c];
+        return h("td", {class: num ? "num" : c === "error" ? (r.error ? "err" : "note") : c === "updated" ? "when" : null}, cell(r));
+      })))))) : h("div", {class: "empty"}, "No file matches this filter."),
+    rows.length > S.shown ? h("div", {class: "more"},
+      h("button", {class: "btn", type: "button", onclick: () => { S.shown += PAGE; renderResults(); }},
+        `Show ${int(Math.min(PAGE, rows.length - S.shown))} more of ${int(rows.length - S.shown)}`)) : null);
+}
+
+const EXPORT = ["key", "name", "kind", "step", "folder", "status", "updated", "exposure", "upload", "ccd", "parts",
+                "done", "instrument", "telescope", "band", "object", "date_obs", "mjd", "exptime", "airmass", "ra",
+                "dec", "naxis1", "naxis2", "weight", "zero_point", "pixel_scale", "fwhm", "psf_stars", "sources",
+                "stars", "galaxies", "undefined", "star_pct", "error", "note"];
+const stamp = () => new Date().toISOString().slice(0, 19).replaceAll(":", "-");
+const fileName = (res, ext) => `${(S.opened?.name || "pipeline-search").replace(/[^\w.-]+/g, "_")}-${stamp()}.${ext}`;
+
+function exportCsv(res) {
+  const cell = (v, k) => {
+    if (v == null) return "";
+    if (k === "updated") v = new Date(v * 1000).toISOString();
+    if (Array.isArray(v)) v = v.join(" ");
+    v = String(v);
+    if (typeof v === "string" && /^[=+\-@\t\r]/.test(v) && !/^[+-]?\d/.test(v)) v = `'${v}`;  // no formulas in spreadsheets
+    return /[",\n\r]/.test(v) ? `"${v.replaceAll('"', '""')}"` : v;
+  };
+  const lines = [EXPORT.join(","), ...res.rows.map(r => EXPORT.map(k => cell(r[k], k)).join(","))];
+  download(fileName(res, "csv"), lines.join("\r\n") + "\r\n", "text/csv");
+}
+
+function exportJson(res) {
+  download(fileName(res, "json"), JSON.stringify({filter: res.filter, taken: res.taken, total: res.total, rows: res.rows}, null, 2),
+           "application/json");
+}
+
+// --- saved filters and searches -------------------------------------------------------------------------------
+async function loadSaved() {
+  try {
+    [S.filters, S.searches] = await Promise.all([api("/api/filters"), api("/api/searches")]);
+  } catch (e) {
+    failure(`Can't load the saved filters and searches: ${e.message}`);
+  }
+  renderSaved();
+}
+
+function describe(f) {
+  const bits = [];
+  if (f.scope === "exposures") bits.push("exposures");
+  if (f.text) bits.push(`“${f.text}”`);
+  if (f.stages.length) bits.push(f.stages.map(s => s.slice(0, 2)).join("+"));
+  if (f.statuses.length) bits.push(f.statuses.join("/"));
+  if (f.updated_within_hours != null) bits.push(`last ${f.updated_within_hours} h`);
+  if (f.updated_from != null || f.updated_to != null) bits.push("dates");
+  for (const k of ["instrument", "band"]) if (f[k].length) bits.push(f[k].join("/"));
+  if (f.object) bits.push(`object “${f.object}”`);
+  if (f.observed_from || f.observed_to) bits.push(`observed ${f.observed_from || "…"} – ${f.observed_to || "…"}`);
+  if (f.ccd) bits.push(`CCD ${f.ccd}`);
+  if (f.weight !== "any") bits.push(f.weight === "yes" ? "with weight" : "no weight");
+  if (f.cone) bits.push(`${f.cone.radius}° around ${fixed(f.cone.ra, 2)}, ${fixed(f.cone.dec, 2)}`);
+  for (const [k, [lo, hi]] of Object.entries(f.ranges)) bits.push(`${k} ${lo ?? "…"}–${hi ?? "…"}`);
+  return bits.join(" · ") || "everything";
+}
+
+function renderSaved() {
+  const nameInput = h("input", {type: "text", placeholder: "name this filter", "aria-label": "Name for the filter"});
+  put($("#saved-filters"), 
+    h("div", {class: "card-head"}, h("h3", {}, "Saved filters", h("span", {class: "count"}, int(S.filters.length)))),
+    S.filters.length ? h("ul", {class: "list"}, S.filters.map(f => h("li", {},
+      h("div", {class: "main"}, h("button", {class: "link", type: "button", title: "Use this filter and search",
+                                            onclick: () => { useFilter(f.filter); runSearch(); }}, f.name),
+        h("div", {class: "meta"}, describe(f.filter))),
+      h("button", {class: "btn small danger", type: "button", "aria-label": `Delete filter ${f.name}`,
+                   onclick: () => removeSaved("filters", f)}, "Delete"))))
+      : h("div", {class: "empty"}, "None yet. A filter keeps its settings; relative dates (last 24 hours…) stay relative."),
+    h("div", {class: "card-body"}, h("form", {class: "inline-save", onsubmit: async e => {
+      e.preventDefault();
+      try {
+        const f = builtFilter();
+        await api("/api/filters", {method: "POST", body: JSON.stringify({name: nameInput.value, filter: f})});
+        loadSaved();
+      } catch (err) { $("#form-error").textContent = err.message; }
+    }}, nameInput, h("button", {class: "btn small primary", type: "submit"}, "Save filter")),
+      h("p", {class: "hint"}, "Saving under an existing name replaces that filter.")));
+  put($("#saved-searches"), 
+    h("div", {class: "card-head"}, h("h3", {}, "Saved searches", h("span", {class: "count"}, int(S.searches.length))),
+      h("span", {class: "muted small"}, "results kept as they were when saved")),
+    S.searches.length ? h("div", {class: "table-wrap"}, h("table", {},
+      h("thead", {}, h("tr", {}, ["Name", "Rows", "Saved", ""].map((t, i) => h("th", {class: i === 1 ? "num" : null}, t)))),
+      h("tbody", {}, [...S.searches].reverse().map(s => h("tr", {},
+        h("td", {}, h("button", {class: "link", type: "button", onclick: () => openSearch(s)}, s.name),
+          h("div", {class: "muted small"}, s.scope === "exposures" ? "exposures" : "files")),
+        h("td", {class: "num"}, int(s.total)), h("td", {class: "when"}, time(s.saved)),
+        h("td", {class: "num"}, h("button", {class: "btn small", type: "button", onclick: () => openSearch(s)}, "Open"), " ",
+          h("button", {class: "btn small danger", type: "button", onclick: () => removeSaved("searches", s)}, "Delete")))))))
+      : h("div", {class: "empty"}, "None yet: run a search, name it and press Save results."));
+}
+
+async function saveSearch(name, filter) {
+  try {
+    const saved = await api("/api/searches", {method: "POST", body: JSON.stringify({name, filter})});
+    await loadSaved();
+    $("#form-error").textContent = "";
+    failure(null);
+    return saved;
+  } catch (e) {
+    failure(`Not saved: ${e.message}`);
+  }
+}
+
+async function openSearch(s) {
+  try {
+    const data = await api(`/api/searches/${s.id}`);
+    S.opened = data;
+    S.result = data;
+    S.shown = PAGE;
+    useFilter(data.filter);
+    renderResults();
+  } catch (e) {
+    failure(`Can't open ${s.name}: ${e.message}`);
+  }
+}
+
+async function removeSaved(kind, item) {
+  if (!confirm(`Delete the saved ${kind === "filters" ? "filter" : "search"} “${item.name}”?`)) return;
+  try {
+    await api(`/api/${kind}/${item.id}`, {method: "DELETE"});
+    if (S.opened?.id === item.id) { S.opened = null; S.result = null; renderResults(); }
+  } catch (e) {
+    failure(e.message);
+  }
+  loadSaved();
+}
+
+// --- source search -----------------------------------------------------------------------------------------
+const TYPES = {point_source: "Point source (star)", spread_source: "Extended (galaxy)", undefined: "Undefined"};
+const TYPE_SHORT = {point_source: "Point", spread_source: "Extended", undefined: "Undefined", unclassified: "Not classified"};
+const FLAG_BITS = [[1, "biased"], [2, "blended"], [4, "saturated"], [8, "at the edge"], [16, "neighbours"],
+                   [32, "outside"], [64, "partial fit"], [128, "insufficient data"], [1024, "error"]];
+const SRC_FLAGS = [["saturated", "Saturated"], ["blended", "Blended"], ["boundary", "At the image edge"],
+                   ["aperture", "Aperture photometry flagged"]];
+const SRC_RANGES = {  // [field, label, unit]
+  classification: [["p_star", "p(star)", "0–1"], ["class_star", "CLASS_STAR", "0–1"], ["spread_model", "SPREAD_MODEL", ""]],
+  photometry: [["mag", "Magnitude (AUTO)", "mag"], ["mag_err", "Magnitude error", "mag"], ["snr", "S/N", "flux/error"],
+               ["iso_mag", "Isophotal magnitude", "mag"]],
+  shape: [["ellipticity", "Ellipticity", "1 − b/a"], ["elongation", "Elongation", "a/b"], ["area", "Isophotal area", "px"],
+          ["a", "Semi-major axis", "px"]],
+  position: [["x", "X", "px"], ["y", "Y", "px"]],
+  header: [["exptime", "Exposure time", "s"], ["airmass", "Airmass", ""], ["seeing", "Seeing (PSF FWHM)", "″"]],
+};
+const SRC = {filter: blankSourceFilter(), cone: {ra: "", dec: "", radius: ""}, customDates: false, result: null,
+             opened: null, sort: "mag", desc: false, searched: false, busy: false, filters: [], searches: [],
+             index: null, facets: "", open: {}};
+
+function blankSourceFilter() {
+  return {text: "", exposures: [], images: [], ccd: "", stages: [], statuses: [], catalog: "any", object_types: [],
+          measured: "any", flags: {}, ranges: {}, cone: null, instrument: [], band: [], object: "", observed_from: "",
+          observed_to: "", updated_within_hours: null, updated_from: null, updated_to: null};
+}
+
+const typeChip = t => h("span", {class: `chip t-${t || "none"}`}, TYPE_SHORT[t || "unclassified"] || t);
+const flagNames = bits => FLAG_BITS.filter(([b]) => bits & b).map(([, name]) => name);
+const FLAG_SHORT = {1: "biased", 2: "blend", 4: "sat", 8: "edge", 16: "nbr", 32: "out", 64: "fit", 128: "data", 1024: "err"};
+const flagTags = bits => FLAG_BITS.filter(([b]) => bits & b).map(([b]) => FLAG_SHORT[b]).join(", ");
+const choose = (value, options, set) => h("select", {value, onchange: e => set(e.target.value)},
+  options.map(([v, label]) => h("option", {value: v}, label)));
+
+function sexagesimal(deg, hours) {
+  if (deg == null) return "—";
+  let v = hours ? (((deg % 360) + 360) % 360) / 15 : Math.abs(deg);
+  const a = Math.floor(v), b = Math.floor((v - a) * 60), c = ((v - a) * 60 - b) * 60;
+  const pad = (n, w) => String(n).padStart(w, "0");
+  return `${hours ? "" : deg < 0 ? "−" : "+"}${pad(a, 2)}:${pad(b, 2)}:${c.toFixed(hours ? 2 : 1).padStart(hours ? 5 : 4, "0")}`;
+}
+
+function rangeGrid(defs, ranges) {
+  const input = (key, i) => h("input", {
+    type: "number", step: "any", placeholder: i ? "max" : "min", "aria-label": `${key} ${i ? "max" : "min"}`,
+    value: ranges[key]?.[i] ?? "", oninput: e => {
+      const bounds = ranges[key] || [null, null];
+      bounds[i] = e.target.value === "" ? null : Number(e.target.value);
+      if (bounds[0] == null && bounds[1] == null) delete ranges[key]; else ranges[key] = bounds;
+    }});
+  return h("div", {class: "ranges"}, defs.map(([key, label, unit]) => [
+    h("span", {class: "lbl"}, unit ? `${label} (${unit})` : label), input(key, 0), input(key, 1)]));
+}
+
+function section(id, title, active, ...content) {
+  const open = SRC.open[id] ?? active;
+  return h("details", {class: "sec", open, ontoggle: e => { SRC.open[id] = e.currentTarget.open; }},
+    h("summary", {}, title, active ? h("span", {class: "on-dot", title: "filters set here"}) : null), content);
+}
+
+function removable(values, rerender) {
+  return h("div", {class: "chips"}, values.map(v => h("button", {type: "button", "aria-pressed": "true",
+    title: `Remove ${v}`, onclick: () => { values.splice(values.indexOf(v), 1); rerender(); }}, `${v} ×`)));
+}
+
+function renderSourceForm() {
+  const f = SRC.filter, ix = SRC.index || {};
+  const has = defs => defs.some(([k]) => f.ranges[k]);
+  const within = f.updated_within_hours != null ? String(f.updated_within_hours)
+    : f.updated_from != null || f.updated_to != null || SRC.customDates ? "custom" : "";
+  const exposures = ix.exposures || [];
+  put($("#src-form"),
+    h("fieldset", {}, h("legend", {}, "File"),
+      f.exposures.length > 1 ? group("Exposures", removable(f.exposures, renderSourceForm))
+        : field("Exposure", choose(f.exposures[0] || "", [["", "Any"], ...[...new Set([...exposures, ...f.exposures])].map(x => [x, x])],
+                                   v => { f.exposures = v ? [v] : []; })),
+      f.images.length ? group("Images", removable(f.images, renderSourceForm)) : null,
+      field("Name contains (image, exposure or upload)", text(f.text, v => f.text = v, "e.g. ccd3")),
+      field("CCD (DET-ID)", text(f.ccd, v => f.ccd = v.trim(), "0-3,7"))),
+    h("fieldset", {}, h("legend", {}, "Stage"),
+      chips(STEPS.slice(1).map(s => [s, stepName(s)]), f.stages),
+      group("Status of its image", chips(STATUSES.map(s => [s, LABEL[s]]), f.statuses)),
+      field("Catalog", choose(f.catalog, [["any", "Any"], ["classified", "Classified (from 04 Classify)"],
+                                          ["detected", "Detected only (02 Detect, 03 PSF)"]], v => f.catalog = v)),
+      h("p", {class: "hint"}, "A source is at the stage of its image. From 02 Detect it has the SE++ measurements; from 04 Classify also CLASS_STAR, SPREAD_MODEL, p(star) and its type.")),
+    h("fieldset", {}, h("legend", {}, "FITS data"),
+      section("cls", "Classification", f.object_types.length > 0 || f.measured !== "any" || has(SRC_RANGES.classification),
+        group("Type (object_type)", chips(Object.entries(TYPES), f.object_types)),
+        field("SPREAD_MODEL measured by the cascade", choose(f.measured, [["any", "Any"], ["yes", "Measured"],
+                                                                          ["no", "Not measured"]], v => f.measured = v)),
+        rangeGrid(SRC_RANGES.classification, f.ranges)),
+      section("phot", "Photometry", has(SRC_RANGES.photometry), rangeGrid(SRC_RANGES.photometry, f.ranges)),
+      section("shape", "Shape", has(SRC_RANGES.shape), rangeGrid(SRC_RANGES.shape, f.ranges)),
+      section("flags", "Flags (SE++)", Object.keys(f.flags).length > 0,
+        h("div", {class: "row flaggrid"}, SRC_FLAGS.map(([k, label]) => field(label,
+          choose(f.flags[k] || "any", [["any", "Any"], ["with", "Only these"], ["without", "Exclude"]],
+                 v => { if (v === "any") delete f.flags[k]; else f.flags[k] = v; }))))),
+      section("pos", "Position", f.cone != null || SRC.cone.ra.trim() !== "" || has(SRC_RANGES.position),
+        field("On the sky: RA, Dec (degrees, or hh:mm:ss and dd:mm:ss), radius (″)",
+          h("div", {class: "row"}, text(SRC.cone.ra, v => SRC.cone.ra = v, "RA"), text(SRC.cone.dec, v => SRC.cone.dec = v, "Dec"),
+            text(SRC.cone.radius, v => SRC.cone.radius = v, "5″"))),
+        h("p", {class: "hint"}, "On the image, in pixels:"), rangeGrid(SRC_RANGES.position, f.ranges)),
+      section("hdr", "Its image's header", f.instrument.length > 0 || f.band.length > 0 || !!f.object || !!f.observed_from
+                                            || !!f.observed_to || has(SRC_RANGES.header),
+        group("Instrument (INSTRUME)", chips((ix.instrument || []).map(v => [v, v]), f.instrument)),
+        group("Band (FILTER01 / FILTER)", chips((ix.band || []).map(v => [v, v]), f.band)),
+        field("Object contains (OBJECT)", text(f.object, v => f.object = v, "e.g. RXJ1053")),
+        h("div", {class: "row"},
+          field("Observed from", h("input", {type: "date", value: f.observed_from, onchange: e => f.observed_from = e.target.value})),
+          field("to (DATE-OBS)", h("input", {type: "date", value: f.observed_to, onchange: e => f.observed_to = e.target.value}))),
+        rangeGrid(SRC_RANGES.header, f.ranges))),
+    h("fieldset", {}, h("legend", {}, "Date / time"),
+      field("Last change of its image (claimed, finished, failed…)",
+        h("select", {value: within, onchange: e => {
+          const v = e.target.value;
+          SRC.customDates = v === "custom";
+          f.updated_within_hours = v && v !== "custom" ? Number(v) : null;
+          if (v !== "custom") f.updated_from = f.updated_to = null;
+          renderSourceForm();
+        }}, WITHIN.map(([v, label]) => h("option", {value: v}, label)))),
+      within === "custom" ? h("div", {class: "row"},
+        field("From", h("input", {type: "datetime-local", value: localInput(f.updated_from),
+          onchange: e => f.updated_from = e.target.value ? Date.parse(e.target.value) / 1000 : null})),
+        field("To", h("input", {type: "datetime-local", value: localInput(f.updated_to),
+          onchange: e => f.updated_to = e.target.value ? Date.parse(e.target.value) / 1000 : null}))) : null),
+    h("div", {class: "actions"},
+      h("button", {class: "btn primary", type: "submit"}, "Search"),
+      h("button", {class: "btn", type: "button", onclick: () => {
+        SRC.filter = blankSourceFilter(); SRC.cone = {ra: "", dec: "", radius: ""}; SRC.customDates = false; renderSourceForm();
+      }}, "Reset")),
+    h("p", {class: "form-error", id: "src-form-error", role: "alert"}));
+}
+
+function builtSourceFilter() {
+  const f = structuredClone(SRC.filter);
+  const ra = angle(SRC.cone.ra, true), dec = angle(SRC.cone.dec, false);
+  const radius = SRC.cone.radius.trim() ? Number(SRC.cone.radius.trim().replace(/(″|"|arcsec)$/, "")) : 5;
+  if (ra == null && dec == null) f.cone = null;
+  else if ([ra, dec, radius].some(v => v == null || Number.isNaN(v)) || radius <= 0 || Math.abs(dec) > 90)
+    throw new Error("Position: give RA and Dec (degrees, or hh:mm:ss and dd:mm:ss) and a radius > 0 in arcsec.");
+  else f.cone = {ra, dec, radius};
+  if (f.ccd && !/^\s*\d+\s*(-\s*\d+\s*)?(,\s*\d+\s*(-\s*\d+\s*)?)*$/.test(f.ccd))
+    throw new Error("CCD: numbers and ranges, like 0-3,7.");
+  return f;
+}
+
+function useSourceFilter(saved) {
+  SRC.filter = {...blankSourceFilter(), ...structuredClone(saved)};
+  const c = SRC.filter.cone;
+  SRC.cone = c ? {ra: String(c.ra), dec: String(c.dec), radius: String(c.radius)} : {ra: "", dec: "", radius: ""};
+  SRC.customDates = SRC.filter.updated_within_hours == null && (SRC.filter.updated_from != null || SRC.filter.updated_to != null);
+  renderSourceForm();
+}
+
+function showSources(filter) {
+  $("#detail").close();
+  useSourceFilter(filter);
+  SRC.searched = true;
+  go("sources");
+  runSourceSearch();
+}
+
+async function runSourceSearch(page = 0, filter = null) {
+  const error = $("#src-form-error");
+  let f = filter;
+  if (!f) {
+    try { f = builtSourceFilter(); } catch (e) { if (error) error.textContent = e.message; return; }
+  }
+  if (error) error.textContent = "";
+  SRC.busy = true;
+  renderSourceResults();
+  try {
+    const res = await api("/api/sources/search", {method: "POST",
+      body: JSON.stringify({filter: f, sort: SRC.sort, desc: SRC.desc, page})});
+    SRC.result = res;
+    SRC.index = res.index;
+    SRC.opened = null;
+    SRC.searched = true;
+  } catch (e) {
+    if (error) error.textContent = e.message; else failure(e.message);
+  } finally {
+    SRC.busy = false;
+  }
+  renderSourceResults();
+}
+
+function turnSources(page) {
+  if (SRC.opened) openSourceSearch(SRC.opened, page);
+  else if (SRC.result) runSourceSearch(page, SRC.result.filter);
+}
+
+function indexLine() {
+  const ix = SRC.index;
+  if (!ix) return "Reading the source index…";
+  const bits = [`Index: ${plural(ix.images, "image")}, ${plural(ix.sources, "source")}`
+                + (ix.detected ? ` (${int(ix.detected)} images detected only, not classified yet)` : "")];
+  if (ix.indexing) bits.push(`reading ${ix.indexing}${ix.waiting > 1 ? ` (${ix.waiting - 1} more waiting)` : ""}`);
+  else if (ix.synced) bits.push(`up to date ${ago(ix.synced)}`);
+  const unreadable = Object.keys(ix.unreadable || {});
+  if (unreadable.length) bits.push(`can't read ${unreadable.join(", ")}`);
+  if (ix.error) bits.push(`error: ${ix.error}`);
+  return bits.join(" · ");
+}
+
+async function loadSourceIndex() {
+  try {
+    SRC.index = await api("/api/sources/index");
+  } catch (e) {
+    return;
+  }
+  const line = $("#src-index");
+  if (line) line.textContent = indexLine();
+  const facets = JSON.stringify([SRC.index.exposures, SRC.index.instrument, SRC.index.band]);
+  if (facets !== SRC.facets && !$("#src-form").contains(document.activeElement)) {
+    SRC.facets = facets;
+    renderSourceForm();
+  }
+}
+
+const SRC_COLUMNS = [  // [key (null: not sortable), label, cell, numeric]
+  [null, "", r => h("button", {class: "link view", type: "button", title: "Show the image of this source (made now)",
+                                onclick: () => openCutout(r)}, "View")],
+  ["image", "Image", r => h("button", {class: "link", type: "button", onclick: () => openSource(r)}, r.image)],
+  ["source_id", "ID", r => r.source_id, true],
+  ["object_type", "Type", r => typeChip(r.object_type)],
+  ["p_star", "p(star)", r => fixed(r.p_star, 3), true],
+  ["mag", "Mag", r => fixed(r.mag, 2), true],
+  ["mag_err", "± mag", r => fixed(r.mag_err, 3), true],
+  ["snr", "S/N", r => fixed(r.snr, 1), true],
+  ["class_star", "CLASS_STAR", r => fixed(r.class_star, 2), true],
+  ["spread_model", "SPREAD_MODEL", r => fixed(r.spread_model, 4), true],
+  ["ellipticity", "Ellip.", r => fixed(r.ellipticity, 2), true],
+  ["ra", "RA (°)", r => fixed(r.ra, 5), true],
+  ["dec", "Dec (°)", r => fixed(r.dec, 5), true],
+  ["flags", "Flags", r => h("span", {title: flagNames(r.flags).join(", ")}, flagTags(r.flags) || "—")],
+  ["step", "Stage", r => stepName(r.step)],
+];
+
+function renderSourceResults() {
+  const box = $("#src-results"), res = SRC.result;
+  const index = h("div", {class: "index-line", id: "src-index"}, indexLine());
+  if (!res) {
+    put(box, h("div", {class: "card-head"}, h("h3", {}, "Sources")), index,
+      h("div", {class: "empty"}, SRC.busy ? "Searching…" : "Set a filter and press Search."));
+    return;
+  }
+  const pages = Math.max(1, Math.ceil(res.total / res.size));
+  const exportUrl = "/api/sources/export?" + new URLSearchParams(SRC.opened
+    ? {search: SRC.opened.id, sort: res.sort, desc: res.desc ? "1" : "0"}
+    : {filter: JSON.stringify(res.filter), sort: res.sort, desc: res.desc ? "1" : "0"});
+  const nameInput = h("input", {type: "text", placeholder: "name these results", "aria-label": "Name for the saved results"});
+  const first = res.page * res.size;
+  put(box,
+    h("div", {class: "card-head"},
+      h("h3", {}, "Sources", h("span", {class: "count"}, SRC.busy ? "searching…" : int(res.total))),
+      h("div", {class: "actions", style: {marginTop: 0, flexWrap: "wrap"}},
+        h("a", {class: "btn small", href: exportUrl, download: ""}, "Export CSV"),
+        h("form", {class: "inline-save", onsubmit: e => { e.preventDefault(); saveSourceSearch(nameInput.value, res); }},
+          nameInput, h("button", {class: "btn small primary", type: "submit"}, "Save results")))),
+    index,
+    SRC.opened ? h("div", {class: "opened"},
+      h("span", {}, "Saved search ", h("b", {}, SRC.opened.name), ` from ${when(SRC.opened.saved)}: the sources as they were then`
+        + (SRC.opened.truncated ? ` (the first ${int(SRC.opened.total)} of ${int(SRC.opened.matched)})` : "") + "."),
+      h("button", {class: "btn small", type: "button", onclick: () => { useSourceFilter(SRC.opened.filter); SRC.opened = null; runSourceSearch(); }},
+        "Run it again now"),
+      h("button", {class: "btn small", type: "button", onclick: () => { SRC.opened = null; SRC.result = null; renderSourceResults(); }},
+        "Close")) : null,
+    res.total ? h("div", {class: "types"}, ["point_source", "spread_source", "undefined", "unclassified"]
+      .filter(t => res.counts[t]).map(t => h("span", {class: "type-count"}, typeChip(t === "unclassified" ? null : t),
+        ` ${int(res.counts[t])} · ${(100 * res.counts[t] / res.total).toFixed(1)}%`))) : null,
+    res.rows.length ? h("div", {class: "table-wrap"}, h("table", {class: "results"},
+      h("thead", {}, h("tr", {}, SRC_COLUMNS.map(([key, label, , num]) => {
+        if (key == null) return h("th", {"aria-label": "Image of the source"}, label);
+        const on = res.sort === key;
+        return h("th", {class: `sortable${num ? " num" : ""}`, "aria-sort": on ? (res.desc ? "descending" : "ascending") : null,
+                        title: key === "flags" ? "sat: saturated, blend: blended, edge: at the image edge (hover a value for its full names)" : null,
+                        onclick: () => { SRC.sort = key; SRC.desc = on ? !res.desc : false; turnSources(0); }},
+          label, on ? (res.desc ? " ↓" : " ↑") : "");
+      }))),
+      h("tbody", {}, res.rows.map(r => h("tr", {}, SRC_COLUMNS.map(([key, , cell, num]) =>
+        h("td", {class: num ? "num" : null}, cell(r))))))))
+      : h("div", {class: "empty"}, "No source matches this filter."),
+    res.total > res.size ? h("div", {class: "pager"},
+      h("button", {class: "btn small", type: "button", disabled: res.page === 0 || SRC.busy, onclick: () => turnSources(res.page - 1)}, "← Previous"),
+      h("span", {class: "muted small"}, `${int(first + 1)}–${int(Math.min(first + res.size, res.total))} of ${int(res.total)} · page ${int(res.page + 1)} of ${int(pages)}`),
+      h("button", {class: "btn small", type: "button", disabled: res.page + 1 >= pages || SRC.busy, onclick: () => turnSources(res.page + 1)}, "Next →"))
+      : null);
+}
+
+function openSource(r) {
+  const flags = flagNames(r.flags), aperture = flagNames(r.auto_flags);
+  const saturated = (r.flags & 4) !== 0;  // the cascade classes these by MU_MAX, not by p(star)
+  dialog(`${r.image} #${r.source_id}`, `source in ${r.step}/${r.folder}/${r.image}${SRC.opened ? " (as saved)" : ""}`,
+    h("div", {}, typeChip(r.object_type), " ", chip(r.status), " ",
+      h("span", {class: "muted"}, r.catalog === "detected" ? "not classified yet: its image hasn't been through 04 Classify" : "")),
+    h("h3", {class: "sub"}, "Classification"),
+    facts([["Type", TYPES[r.object_type] || (r.catalog === "detected" ? "not classified yet" : r.object_type)],
+           ["p(star)", r.p_star != null ? fixed(r.p_star, 4) + (saturated ? " (not used: saturated)" : "") : null],
+           ["Classed by", r.object_type == null ? null : saturated ? "MU_MAX (saturated)"
+             : r.measured ? "full model (with SPREAD_MODEL)" : "fast model (no SPREAD_MODEL needed)"],
+           ["SPREAD_MODEL", r.spread_model != null ? `${fixed(r.spread_model, 5)} ± ${fixed(r.spreaderr_model, 5)}` : null],
+           ["CLASS_STAR", r.class_star != null ? fixed(r.class_star, 3) : null],
+           ["MU_MAX", r.mu_max != null ? `${fixed(r.mu_max, 2)} mag/″²` : null],
+           ["MU_MAX class", r.mu_class == null ? null : {0: "point", 1: "extended", "-1": "undefined"}[r.mu_class] ?? r.mu_class]]),
+    h("h3", {class: "sub"}, "Photometry"),
+    facts([["Magnitude (AUTO)", r.mag != null ? `${fixed(r.mag, 3)} ± ${fixed(r.mag_err, 3)}` : null],
+           ["Flux (AUTO)", r.flux != null ? `${fixed(r.flux, 1)} ± ${fixed(r.flux_err, 1)} counts` : null],
+           ["S/N", r.snr != null ? fixed(r.snr, 1) : null],
+           ["Isophotal magnitude", r.iso_mag != null ? fixed(r.iso_mag, 3) : null]]),
+    h("h3", {class: "sub"}, "Shape and position"),
+    facts([["RA, Dec", r.ra != null ? `${fixed(r.ra, 6)}°, ${fixed(r.dec, 6)}°` : null],
+           ["RA, Dec (sexagesimal)", r.ra != null ? `${sexagesimal(r.ra, true)} ${sexagesimal(r.dec, false)}` : null],
+           ["X, Y", r.x != null ? `${fixed(r.x, 2)}, ${fixed(r.y, 2)} px` : null],
+           ["a, b", r.a != null ? `${fixed(r.a, 2)}, ${fixed(r.b, 2)} px` : null],
+           ["Position angle", r.theta != null ? `${fixed(r.theta, 1)}°` : null],
+           ["Ellipticity / elongation", r.ellipticity != null ? `${fixed(r.ellipticity, 3)} / ${fixed(r.elongation, 2)}` : null],
+           ["Isophotal area", r.area != null ? `${int(r.area)} px` : null],
+           ["Flags", r.flags != null ? (flags.join(", ") || "none") : null],
+           ["Aperture flags", r.auto_flags != null ? (aperture.join(", ") || "none") : null]]),
+    h("h3", {class: "sub"}, "Its image"),
+    facts([["Exposure", r.exposure], ["CCD", r.ccd], ["Instrument", r.instrument], ["Band", r.band], ["Object", r.object],
+           ["Observed (UTC)", r.date_obs], ["Exposure time", r.exptime != null ? `${r.exptime} s` : null],
+           ["Airmass", r.airmass != null ? fixed(r.airmass, 3) : null],
+           ["Seeing (PSF FWHM)", r.seeing != null ? `${fixed(r.seeing, 2)} ″` : null], ["Stage", stepName(r.step)]]),
+    h("div", {class: "actions", style: {flexWrap: "wrap"}},
+      h("button", {class: "btn primary", type: "button", onclick: () => openCutout(r)}, "View its image"),
+      h("button", {class: "btn", type: "button", onclick: () => openUnit(r.step, r.folder, r.image)}, "Its image file"),
+      r.ra != null ? h("button", {class: "btn", type: "button",
+        onclick: () => showSources({cone: {ra: r.ra, dec: r.dec, radius: 10}})}, "Sources within 10″") : null,
+      h("button", {class: "btn", type: "button", onclick: () => showSources({images: [r.image]})}, "All sources of its image")));
+}
+
+// the image of a source: made by the server when asked (pipeline_cutout.py), outlines drawn here over it
+const VIEW = {r: null, size: null, stretch: "asinh", data: null, seq: 0, busy: false, error: null,
+              show: {footprint: true, others: true, ellipse: false, compass: true}};
+const OVERLAY = {footprint: "#ffc53d", others: "rgba(94, 200, 255, .85)", ellipse: "#ff6fa5", compass: "#ffffff"};
+const STRETCHES = [
+  ["asinh", "asinh", "The faint wings and the bright core at once: asinh from −1.5σ to its peak."],
+  ["linear", "Linear", "Linear from −1σ to its peak: the shape of its core."],
+  ["faint", "Faint", "Linear from −2σ to +8σ: the noise, and how far the source reaches."],
+];
+const SHOW = [["footprint", "Its footprint", "SE++'s segmentation: the pixels it was measured on"],
+              ["others", "Other sources", "the footprints of the sources around it"],
+              ["ellipse", "Shape ellipse (3a × 3b)", "from its second moments", true],
+              ["compass", "North / East", "from the image's WCS"]];
+
+function svg(tag, attrs, ...kids) {
+  const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [k, v] of Object.entries(attrs || {})) if (v != null) el.setAttribute(k, v);
+  el.append(...kids.filter(k => k != null));
+  return el;
+}
+
+function openCutout(r) {
+  Object.assign(VIEW, {r, size: null, data: null, error: null});
+  dialog(`${r.image} #${r.source_id}`, "the image of the source, made now from its image and SE++'s maps",
+    h("div", {class: "viewer", id: "viewer"},
+      h("div", {},
+        h("div", {class: "stage", id: "v-stage"},
+          h("img", {id: "v-img", alt: `Source ${r.source_id} of ${r.image}`}),
+          svg("svg", {class: "over", id: "v-over", preserveAspectRatio: "none", "aria-hidden": "true"}),
+          svg("svg", {class: "compass", id: "v-compass", viewBox: "0 0 64 64", "aria-hidden": "true"}),
+          h("div", {class: "wait", id: "v-wait"}, "Making the image…")),
+        h("div", {id: "v-note"})),
+      h("div", {class: "side", id: "v-side"})));
+  $("#detail").classList.add("wide");
+  loadCutout();
+}
+
+async function loadCutout() {
+  const seq = ++VIEW.seq, r = VIEW.r;
+  VIEW.busy = true;
+  renderCutout();
+  const params = {image: r.image, source: r.source_id, stretch: VIEW.stretch};
+  if (VIEW.size != null) params.size = VIEW.size;
+  try {
+    const data = await api(`/api/sources/cutout?${new URLSearchParams(params)}`);
+    if (seq !== VIEW.seq) return;  // a newer one was asked for meanwhile
+    Object.assign(VIEW, {data, size: data.size, error: null});
+  } catch (e) {
+    if (seq !== VIEW.seq) return;
+    VIEW.error = e.message;
+  }
+  VIEW.busy = false;
+  renderCutout();
+}
+
+function zoomCutout(direction) {  // -1 smaller, +1 bigger, 0 the default
+  const d = VIEW.data;
+  if (!d || (direction < 0 && d.size <= d.min_size) || (direction > 0 && d.size >= d.max_size)) return;
+  VIEW.size = direction === 0 ? null
+    : Math.max(d.min_size, Math.round(direction > 0 ? d.size * Math.SQRT2 : d.size / Math.SQRT2));
+  loadCutout();
+}
+
+/** In the view's output pixels (y down): where a catalog position (1-based FITS pixels) is. */
+const viewPoint = (d, x, y) => [(x - 0.5 - d.x0) / d.bin, d.n - (y - 0.5 - d.y0) / d.bin];
+
+function renderCutout() {
+  const stage = $("#v-stage"), d = VIEW.data, r = VIEW.r;
+  if (!stage || !$("#detail").open) return;
+  stage.classList.toggle("busy", VIEW.busy);
+  const wait = $("#v-wait");
+  wait.hidden = !VIEW.busy && !VIEW.error;
+  wait.classList.toggle("error", !!VIEW.error && !VIEW.busy);
+  wait.textContent = VIEW.busy ? "Making the image…" : VIEW.error || "";
+  const img = $("#v-img");
+  img.hidden = !d;
+  if (d && img.dataset.made !== `${d.size}/${d.stretch}/${d.seconds}`) {
+    img.dataset.made = `${d.size}/${d.stretch}/${d.seconds}`;
+    img.src = `data:image/png;base64,${d.png}`;
+  }
+  const over = $("#v-over"), compass = $("#v-compass");
+  put(over);
+  put(compass);
+  if (d) {
+    over.setAttribute("viewBox", `0 0 ${d.n} ${d.n}`);
+    const [ex, ey] = viewPoint(d, d.x, d.y);
+    put(over,
+      VIEW.show.others && d.others ? svg("path", {d: d.others, stroke: OVERLAY.others, "stroke-width": 1}) : null,
+      VIEW.show.ellipse && d.a != null ? svg("ellipse", {cx: ex, cy: ey, rx: 3 * d.a / d.bin, ry: 3 * (d.b || 0) / d.bin,
+        transform: `rotate(${-(d.theta || 0)} ${ex} ${ey})`, stroke: OVERLAY.ellipse, "stroke-width": 1.5,
+        "stroke-dasharray": "5 4"}) : null,
+      VIEW.show.footprint && d.outline ? svg("path", {d: d.outline, stroke: OVERLAY.footprint, "stroke-width": 2}) : null);
+    if (VIEW.show.compass && d.north) {
+      const arrow = ([vx, vy], label) => {
+        const tip = [32 + 20 * vx, 32 - 20 * vy], text = [32 + 28 * vx, 32 - 28 * vy];
+        return [svg("line", {x1: 32, y1: 32, x2: tip[0], y2: tip[1], stroke: OVERLAY.compass, "stroke-width": 1.6}),
+                svg("circle", {cx: tip[0], cy: tip[1], r: 2, fill: OVERLAY.compass}),
+                svg("text", {x: text[0], y: text[1], fill: OVERLAY.compass, "font-size": 11, "font-weight": 600,
+                             "text-anchor": "middle", "dominant-baseline": "central"}, label)];
+      };
+      put(compass, svg("circle", {cx: 32, cy: 32, r: 31, fill: "rgba(10, 14, 20, .45)"}),
+          ...arrow(d.north, "N"), ...arrow(d.east, "E"));
+    }
+  }
+  // a saved search shows the sources as they were: the image may have been processed again since
+  const moved = d && r.x != null && (Math.abs(r.x - d.x) > 0.5 || Math.abs(r.y - d.y) > 0.5);
+  put($("#v-note"), moved ? h("p", {class: "note-warn"}, `Its image was processed again after these results were made: `
+    + `#${r.source_id} is now another source, at ${fixed(d.x, 1)}, ${fixed(d.y, 1)} (it was at ${fixed(r.x, 1)}, ${fixed(r.y, 1)}).`) : null);
+  renderCutoutSide();
+}
+
+function renderCutoutSide() {
+  const d = VIEW.data, r = VIEW.r, side = $("#v-side");
+  const focused = document.activeElement?.id;
+  const arcsec = px => d?.scale ? ` · ${(px * d.scale).toFixed(px * d.scale < 100 ? 1 : 0)}″` : "";
+  const stretch = STRETCHES.find(([k]) => k === VIEW.stretch);
+  const box = d?.bbox ? `${d.bbox[1] - d.bbox[0] + 1} × ${d.bbox[3] - d.bbox[2] + 1} px` : null;
+  put(side,
+    h("div", {},
+      h("h3", {class: "sub", style: {marginTop: 0}}, "Size"),
+      h("div", {class: "zoom"},
+        h("button", {class: "btn", type: "button", id: "v-smaller", title: "Smaller: less around it (−)",
+                     disabled: !d || d.size <= d.min_size, onclick: () => zoomCutout(-1)}, "−"),
+        h("button", {class: "btn", type: "button", id: "v-default", title: "Its footprint with a margin (0)",
+                     disabled: !d || d.size === d.default_size, onclick: () => zoomCutout(0)}, "Default"),
+        h("button", {class: "btn", type: "button", id: "v-bigger", title: "Bigger: more around it (+)",
+                     disabled: !d || d.size >= d.max_size, onclick: () => zoomCutout(1)}, "+")),
+      d ? h("p", {class: "view-size", style: {margin: "8px 0 0"}}, `${int(d.size)} × ${int(d.size)} px${arcsec(d.size)}`,
+        h("span", {class: "muted"}, d.size === d.default_size ? " (default)" : ` (default ${d.default_size} px)`)) : null,
+      h("p", {class: "hint"}, "The default holds its whole footprint with a margin. Each step is ×√2; "
+        + "keys − + 0 do the same." + (d?.bin > 1 ? ` Shown binned ${d.bin} × ${d.bin} (${d.n} px across).` : ""))),
+    h("div", {},
+      h("h3", {class: "sub", style: {marginTop: 0}}, "Brightness"),
+      h("div", {class: "seg", role: "group", "aria-label": "Brightness scale"}, STRETCHES.map(([key, label]) =>
+        h("button", {type: "button", id: `v-st-${key}`, class: VIEW.stretch === key ? "on" : null,
+                     "aria-pressed": VIEW.stretch === key ? "true" : "false",
+                     onclick: () => { if (VIEW.stretch !== key) { VIEW.stretch = key; loadCutout(); } }}, label))),
+      h("p", {class: "hint"}, stretch[2], d ? ` σ: the sky noise at the source (${fixed(d.sigma, 1)} counts per pixel).` : "")),
+    h("div", {class: "show"},
+      h("h3", {class: "sub", style: {marginTop: 0}}, "Show"),
+      SHOW.map(([key, label, about, dashed]) => h("label", {class: "check", title: about},
+        h("input", {type: "checkbox", id: `v-show-${key}`, checked: VIEW.show[key],
+                    disabled: !d || (key === "compass" && !d.north) || ((key === "footprint" || key === "others") && !d.maps.includes("seg")),
+                    onchange: e => { VIEW.show[key] = e.target.checked; renderCutout(); }}),
+        h("span", {class: `swatch${dashed ? " dash" : ""}`, style: {"--c": OVERLAY[key]}}), label))),
+    d ? facts([
+      ["Footprint", d.n_detected_pixels != null ? `${int(d.n_detected_pixels)} px${box ? ` in a ${box} box` : ""}` : null],
+      ["Deblended", d.siblings ? `with ${plural(d.siblings, "other source")} of the same detection: the split between them is estimated`
+        + (d.footprint_pixels != null && d.footprint_pixels !== d.n_detected_pixels ? ` (${int(d.footprint_pixels)} px drawn)` : "") : null],
+      ["Centre (X, Y)", `${fixed(d.x, 2)}, ${fixed(d.y, 2)} px`],
+      ["Shown", `X ${int(d.x0 + 1)}–${int(d.x0 + d.size)}, Y ${int(d.y0 + 1)}–${int(d.y0 + d.size)}`
+        + (d.off_image ? " (hatched: off the image)" : "")],
+      ["Background", `${fixed(d.sky, 1)} counts`],
+      [d.bin > 1 ? `Brightest ${d.bin} × ${d.bin} block` : "Brightest pixel",
+        `${int(Math.round(d.peak))} counts above the background (${int(Math.round(d.peak / d.sigma))}σ)`],
+      ["Made from", `${d.folder}/${d.image} in ${fixed(d.seconds, 2)} s`
+        + (d.maps.includes("seg") ? "" : " (no segmentation map: no outlines)")],
+    ]) : null,
+    h("div", {class: "actions", style: {flexWrap: "wrap", marginTop: "16px"}},
+      h("button", {class: "btn", type: "button", id: "v-save", disabled: !d, onclick: saveCutout}, "Save PNG"),
+      h("button", {class: "btn", type: "button", onclick: () => openSource(r)}, "All its measurements")));
+  if (focused && document.getElementById(focused) && !document.getElementById(focused).disabled)
+    document.getElementById(focused).focus();
+}
+
+/** The image as shown (outlines and all), at a whole multiple of its pixels, as a PNG file. */
+function saveCutout() {
+  const d = VIEW.data, img = $("#v-img");
+  if (!d || !img.complete) return;
+  const zoom = Math.max(1, Math.ceil(800 / d.n)), size = d.n * zoom;
+  const canvas = h("canvas", {width: size, height: size}), ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#24282f";  // off the image
+  ctx.fillRect(0, 0, size, size);
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(img, 0, 0, size, size);
+  const stroke = (path, color, width, dash) => {
+    ctx.save();
+    ctx.setTransform(zoom, 0, 0, zoom, 0, 0);
+    Object.assign(ctx, {lineWidth: width / zoom, strokeStyle: color});
+    ctx.setLineDash(dash ? dash.map(v => v / zoom) : []);
+    ctx.stroke(path);
+    ctx.restore();
+  };
+  if (VIEW.show.others && d.others) stroke(new Path2D(d.others), OVERLAY.others, 1);
+  if (VIEW.show.ellipse && d.a != null) {
+    const [ex, ey] = viewPoint(d, d.x, d.y), p = new Path2D();
+    p.ellipse(ex, ey, 3 * d.a / d.bin, 3 * (d.b || 0) / d.bin, -(d.theta || 0) * Math.PI / 180, 0, 2 * Math.PI);
+    stroke(p, OVERLAY.ellipse, 1.5, [5, 4]);
+  }
+  if (VIEW.show.footprint && d.outline) stroke(new Path2D(d.outline), OVERLAY.footprint, 2);
+  if (VIEW.show.compass && d.north) {
+    ctx.save();
+    ctx.translate(8, size - 72);
+    ctx.fillStyle = "rgba(10, 14, 20, .45)";
+    ctx.beginPath(); ctx.arc(32, 32, 31, 0, 2 * Math.PI); ctx.fill();
+    Object.assign(ctx, {strokeStyle: OVERLAY.compass, fillStyle: OVERLAY.compass, lineWidth: 1.6,
+                        font: "600 11px system-ui, sans-serif", textAlign: "center", textBaseline: "middle"});
+    for (const [[vx, vy], label] of [[d.north, "N"], [d.east, "E"]]) {
+      ctx.beginPath(); ctx.moveTo(32, 32); ctx.lineTo(32 + 20 * vx, 32 - 20 * vy); ctx.stroke();
+      ctx.fillText(label, 32 + 28 * vx, 32 - 28 * vy);
+    }
+    ctx.restore();
+  }
+  canvas.toBlob(blob => download(`${d.image}_${d.source_id}_${d.size}px_${d.stretch}.png`, blob, "image/png"));
+}
+
+document.addEventListener("keydown", e => {
+  if (!$("#detail").open || !$("#viewer") || e.ctrlKey || e.metaKey || e.altKey
+      || e.target.closest?.("input[type=text], input[type=number], select, textarea")) return;
+  const direction = {"+": 1, "=": 1, "-": -1, "_": -1, "0": 0}[e.key];
+  if (direction === undefined) return;
+  e.preventDefault();
+  zoomCutout(direction);
+});
+
+// saved source filters and searches
+async function loadSourceSaved() {
+  try {
+    [SRC.filters, SRC.searches] = await Promise.all([api("/api/sources/filters"), api("/api/sources/searches")]);
+  } catch (e) {
+    failure(`Can't load the saved source filters and searches: ${e.message}`);
+  }
+  renderSourceSaved();
+}
+
+function describeSource(f) {
+  const bits = [];
+  if (f.exposures.length) bits.push(f.exposures.join(", "));
+  if (f.images.length) bits.push(f.images.join(", "));
+  if (f.text) bits.push(`“${f.text}”`);
+  if (f.ccd) bits.push(`CCD ${f.ccd}`);
+  if (f.stages.length) bits.push(f.stages.map(s => s.slice(0, 2)).join("+"));
+  if (f.statuses.length) bits.push(f.statuses.join("/"));
+  if (f.catalog !== "any") bits.push(f.catalog);
+  if (f.object_types.length) bits.push(f.object_types.map(t => TYPE_SHORT[t].toLowerCase()).join("/"));
+  if (f.measured !== "any") bits.push(f.measured === "yes" ? "SPREAD_MODEL measured" : "not measured");
+  for (const [k, v] of Object.entries(f.flags)) bits.push(`${v === "with" ? "" : "no "}${k}`);
+  for (const [k, [lo, hi]] of Object.entries(f.ranges)) bits.push(`${k} ${lo ?? "…"}–${hi ?? "…"}`);
+  if (f.cone) bits.push(`${f.cone.radius}″ around ${fixed(f.cone.ra, 4)}, ${fixed(f.cone.dec, 4)}`);
+  for (const k of ["instrument", "band"]) if (f[k].length) bits.push(f[k].join("/"));
+  if (f.object) bits.push(`object “${f.object}”`);
+  if (f.observed_from || f.observed_to) bits.push(`observed ${f.observed_from || "…"} – ${f.observed_to || "…"}`);
+  if (f.updated_within_hours != null) bits.push(`last ${f.updated_within_hours} h`);
+  if (f.updated_from != null || f.updated_to != null) bits.push("dates");
+  return bits.join(" · ") || "every source";
+}
+
+function renderSourceSaved() {
+  const nameInput = h("input", {type: "text", placeholder: "name this filter", "aria-label": "Name for the source filter"});
+  put($("#src-saved-filters"),
+    h("div", {class: "card-head"}, h("h3", {}, "Saved source filters", h("span", {class: "count"}, int(SRC.filters.length)))),
+    SRC.filters.length ? h("ul", {class: "list"}, SRC.filters.map(f => h("li", {},
+      h("div", {class: "main"}, h("button", {class: "link", type: "button", title: "Use this filter and search",
+                                            onclick: () => { useSourceFilter(f.filter); runSourceSearch(); }}, f.name),
+        h("div", {class: "meta"}, describeSource(f.filter))),
+      h("button", {class: "btn small danger", type: "button", onclick: () => removeSourceSaved("filters", f)}, "Delete"))))
+      : h("div", {class: "empty"}, "None yet. A filter keeps its settings; relative dates (last 24 hours…) stay relative."),
+    h("div", {class: "card-body"}, h("form", {class: "inline-save", onsubmit: async e => {
+      e.preventDefault();
+      try {
+        await api("/api/sources/filters", {method: "POST", body: JSON.stringify({name: nameInput.value, filter: builtSourceFilter()})});
+        loadSourceSaved();
+      } catch (err) { $("#src-form-error").textContent = err.message; }
+    }}, nameInput, h("button", {class: "btn small primary", type: "submit"}, "Save filter")),
+      h("p", {class: "hint"}, "Saving under an existing name replaces that filter.")));
+  put($("#src-saved-searches"),
+    h("div", {class: "card-head"}, h("h3", {}, "Saved source searches", h("span", {class: "count"}, int(SRC.searches.length))),
+      h("span", {class: "muted small"}, "sources kept as they were when saved")),
+    SRC.searches.length ? h("div", {class: "table-wrap"}, h("table", {},
+      h("thead", {}, h("tr", {}, ["Name", "Sources", "Saved", ""].map((t, i) => h("th", {class: i === 1 ? "num" : null}, t)))),
+      h("tbody", {}, [...SRC.searches].reverse().map(s => h("tr", {},
+        h("td", {}, h("button", {class: "link", type: "button", onclick: () => openSourceSearch(s)}, s.name),
+          h("div", {class: "muted small"}, describeSource(s.filter))),
+        h("td", {class: "num"}, int(s.total), s.truncated ? h("div", {class: "muted small"}, `of ${int(s.matched)}`) : null),
+        h("td", {class: "when"}, time(s.saved)),
+        h("td", {class: "num"},
+          h("a", {class: "btn small", href: `/api/sources/export?search=${s.id}`, download: ""}, "CSV"), " ",
+          h("button", {class: "btn small", type: "button", onclick: () => openSourceSearch(s)}, "Open"), " ",
+          h("button", {class: "btn small danger", type: "button", onclick: () => removeSourceSaved("searches", s)}, "Delete")))))))
+      : h("div", {class: "empty"}, "None yet: run a search, name it and press Save results."));
+}
+
+async function saveSourceSearch(name, res) {
+  try {
+    await api("/api/sources/searches", {method: "POST",
+      body: JSON.stringify({name, filter: res.filter, sort: res.sort, desc: res.desc})});
+    failure(null);
+    loadSourceSaved();
+  } catch (e) {
+    failure(`Not saved: ${e.message}`);
+  }
+}
+
+async function openSourceSearch(s, page = 0) {
+  const fresh = SRC.opened?.id !== s.id;
+  try {
+    const data = await api(`/api/sources/searches/${s.id}?` + new URLSearchParams(fresh ? {page}
+      : {page, sort: SRC.sort, desc: SRC.desc ? "1" : "0"}));
+    SRC.opened = data;
+    SRC.result = data;
+    SRC.sort = data.sort;
+    SRC.desc = data.desc;
+    if (fresh) useSourceFilter(data.filter);
+    renderSourceResults();
+  } catch (e) {
+    failure(`Can't open ${s.name}: ${e.message}`);
+  }
+}
+
+async function removeSourceSaved(kind, item) {
+  if (!confirm(`Delete the saved source ${kind === "filters" ? "filter" : "search"} “${item.name}”?`)) return;
+  try {
+    await api(`/api/sources/${kind}/${item.id}`, {method: "DELETE"});
+    if (SRC.opened?.id === item.id) { SRC.opened = null; SRC.result = null; renderSourceResults(); }
+  } catch (e) {
+    failure(e.message);
+  }
+  loadSourceSaved();
+}
+
+// --- tabs --------------------------------------------------------------------------------------------------
+function go(hash) {
+  if (location.hash === `#${hash}`) route(); else location.hash = hash;
+}
+
+function route() {
+  const [tab, step] = location.hash.slice(1).split("/");
+  S.tab = ["overview", "steps", "search", "sources"].includes(tab) ? tab : "overview";
+  if (STEPS.includes(step)) S.step = step;
+  for (const a of document.querySelectorAll(".tabs a")) {
+    a.classList.toggle("on", a.dataset.tab === S.tab);
+    if (a.dataset.tab === S.tab) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+  }
+  for (const t of ["overview", "steps", "search", "sources"]) $(`#tab-${t}`).hidden = t !== S.tab;
+  $("main").classList.toggle("wide", S.tab === "search" || S.tab === "sources");
+  if (S.tab === "overview") renderOverview();
+  if (S.tab === "steps") renderSteps();
+  if (S.tab === "search") {
+    renderForm();
+    renderResults();
+    if (!S.searched) runSearch();
+  }
+  if (S.tab === "sources") {
+    renderSourceForm();
+    renderSourceResults();
+    loadSourceIndex();
+    if (!SRC.searched) runSourceSearch();
+  }
+}
+
+$("#filter-form").addEventListener("submit", e => { e.preventDefault(); runSearch(); });
+$("#src-form").addEventListener("submit", e => { e.preventDefault(); runSourceSearch(); });
+$("#refresh").addEventListener("click", loadStatus);
+window.addEventListener("hashchange", route);
+setInterval(() => {
+  const auto = $("#auto").checked && !document.hidden;
+  if (auto && S.tab !== "search" && S.tab !== "sources") loadStatus();
+  else renderHeader();
+  if (auto && S.tab === "sources") loadSourceIndex();
+}, 3000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden && $("#auto").checked) loadStatus(); });
+
+route();
+renderSaved();
+loadStatus().then(() => { if (S.tab === "search") renderForm(); });
+loadSaved();
+renderSourceSaved();
+loadSourceSaved();
+</script>
+</body>
+</html>
