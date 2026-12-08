@@ -1,0 +1,1009 @@
+<!-- The Help tab of the status page (pipeline_web.html loads it from /api/help). Plain HTML, no scripts: the page
+     indexes every element with an id and class hsec (a section), hsub (a subsection) or entry (one field, option
+     or parameter) for its search; data-title replaces an entry's title there and data-k adds search words.
+     Keep the values here in step with the code they describe: pipeline.py, images.py, run_sourcextractor.sh,
+     config/psf_pipeline.sh, config/stellar_locus.py, combined.py, spread_model.py, class_star.py, mu_max.py. -->
+
+<section class="hsec" id="h-about">
+  <h2>About this help</h2>
+  <p>This help covers how the pipeline turns a FITS file into a classified catalog: every step, the exact options
+    it gives SourceXtractor++, SExtractor and PSFEx, and why. It also describes every field and option of this page.
+    Search it with the box on the left: press <kbd>/</kbd> here, or <kbd>?</kbd> on any tab. The
+    <span class="help-link" aria-hidden="true">?</span> next to a field opens its entry, and the browser's Back
+    button takes you back.</p>
+  <p>New to the page? The <a href="#guide">Walkthrough</a> tab shows it step by step, with screenshots.</p>
+  <p>To reproduce or analyse a result, start with <a href="#help/h-flow">How a FITS file is processed</a> and
+    <a href="#help/h-reproduce">Reproducing a result</a>. The values quoted as examples come from the sample
+    Subaru Suprime-Cam exposure <code>SUPA0155974p</code>, CCD 0.</p>
+</section>
+
+<section class="hsec" id="h-flow" data-k="diagram overview workflow how it works">
+  <h2>How a FITS file is processed</h2>
+  <p>An upload goes through five steps, each in its own folder. Steps 02 to 04 run on each image (one CCD)
+    separately, and 05 puts the images of an exposure back together. Click a step to see its parameters.</p>
+  <figure class="diagram" id="h-diagram-flow">
+    <div class="dg-wrap">
+      <svg class="dg" viewBox="0 0 940 750" aria-label="The pipeline's steps, what each one runs and the files it writes">
+        <defs><marker id="dg-arr1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="arrowhead" d="M0,0 L10,5 L0,10 z"/></marker></defs>
+        <g class="edges" marker-end="url(#dg-arr1)">
+          <path class="edge" d="M195,78 V102"/>
+          <path class="edge" d="M195,188 V212"/>
+          <path class="edge" d="M195,310 V334"/>
+          <path class="edge" d="M195,432 V456"/>
+          <path class="edge" d="M195,554 V578"/>
+          <path class="edge" d="M195,650 V674"/>
+          <path class="edge data" d="M64,262 H34 V506 H62"/>
+        </g>
+        <text class="m sub" transform="rotate(-90 26 384)" x="26" y="384" text-anchor="middle">catalog · bkg · var · seg maps</text>
+
+        <rect class="box io" x="64" y="12" width="262" height="66" rx="10"/>
+        <text x="195" y="34" text-anchor="middle" class="ttl">Upload in the inbox</text>
+        <text x="195" y="52" text-anchor="middle" class="m">&lt;base&gt;.fits.fz or &lt;name&gt;.fits</text>
+        <text x="195" y="68" text-anchor="middle" class="m">+ its .weight.fits(.fz), if any</text>
+        <text x="352" y="40">Taken once it hasn't changed for 5 s (copy the weight map first, or together).</text>
+        <text x="352" y="58" class="sub">Names: letters, digits and . _ + - only; anything else goes to 01_split/failed/.</text>
+
+        <a href="#help/h-step-01"><title>01 Split: its parameters</title>
+          <rect class="box step" x="64" y="104" width="262" height="84" rx="10"/>
+          <text x="195" y="130" text-anchor="middle" class="ttl">01 Split</text>
+          <text x="195" y="149" text-anchor="middle" class="m">images.py split</text>
+          <text x="195" y="167" text-anchor="middle" class="sub">one item per CCD</text>
+        </a>
+        <text x="352" y="124">A mosaic (HDU 1…N of a .fits.fz) gives one image per CCD: &lt;base&gt;_ccd&lt;DET-ID&gt;</text>
+        <text x="352" y="142">item.json: zero point PHOTZP · gain GAIN · saturation SATURATE</text>
+        <text x="352" y="160">(Suprime-Cam: 45,000 ADU) · pixel scale from the WCS · header facts</text>
+        <text x="352" y="178" class="sub">Fails when models/&lt;INSTRUME&gt;/combined.pkl is missing</text>
+
+        <a href="#help/h-step-02"><title>02 Detect: its parameters</title>
+          <rect class="box step" x="64" y="214" width="262" height="96" rx="10"/>
+          <text x="195" y="240" text-anchor="middle" class="ttl">02 Detect</text>
+          <text x="195" y="259" text-anchor="middle" class="m">SourceXtractor++ 1.1.0</text>
+          <text x="195" y="278" text-anchor="middle" class="sub">reads the image + weight map</text>
+          <text x="195" y="295" text-anchor="middle" class="sub">and item.json's calibration</text>
+        </a>
+        <text x="352" y="236">Threshold 1.5σ · minimum area 3 px · 3×3 filter (FWHM 2 px)</text>
+        <text x="352" y="254">Deblending: 32 levels, minimum contrast 0.005 · background mesh 64 px, filter 3</text>
+        <text x="352" y="272">Kron factor 2.5, minimum radius 3.5 · weight below 0.5: bad pixel</text>
+        <text x="352" y="296" class="m out">→ &lt;name&gt;_cat.fits · _bkg.fits · _var.fits · _seg.fits</text>
+
+        <a href="#help/h-step-03"><title>03 PSF: its parameters</title>
+          <rect class="box step" x="64" y="336" width="262" height="96" rx="10"/>
+          <text x="195" y="362" text-anchor="middle" class="ttl">03 PSF</text>
+          <text x="195" y="381" text-anchor="middle" class="m">SExtractor 2.28 → PSFEx 3.24</text>
+          <text x="195" y="400" text-anchor="middle" class="sub">reads the image + weight map</text>
+          <text x="195" y="417" text-anchor="middle" class="sub">(not SE++'s catalog)</text>
+        </a>
+        <text x="352" y="358">Its own detection pass: 5σ, minimum area 5 px, 15 px aperture, 35×35 px stamps</text>
+        <text x="352" y="376">Stars: no flags, S/N &gt; 50, elongation &lt; 1.3, size within ±15% of the stellar locus</text>
+        <text x="352" y="394">PSF: 25×25 px, one image pixel per PSF pixel, degree-2 polynomial in X, Y</text>
+        <text x="352" y="418" class="m out">→ psf/&lt;name&gt;_prepsfex.psf · psf/&lt;name&gt;_psfex.xml</text>
+
+        <a href="#help/h-step-04"><title>04 Classify: its parameters</title>
+          <rect class="box step" x="64" y="458" width="262" height="96" rx="10"/>
+          <text x="195" y="484" text-anchor="middle" class="ttl">04 Classify</text>
+          <text x="195" y="503" text-anchor="middle" class="m">combined.py cascade</text>
+          <text x="195" y="522" text-anchor="middle" class="sub">reads the image, weight map,</text>
+          <text x="195" y="539" text-anchor="middle" class="sub">SE++ files, PSF and model</text>
+        </a>
+        <text x="352" y="480">Every source: CLASS_STAR (8 isophotes from 1.5σ) and MU_MAX (peak brightness)</text>
+        <text x="352" y="498">Fast trees → p(star); SPREAD_MODEL only if unsaturated and 0.1 &lt; p(star) &lt; 0.9,</text>
+        <text x="352" y="516">then full trees · saturated: MU_MAX plateau · p(star) ≥ 0.5: point_source</text>
+        <text x="352" y="540" class="m out">→ &lt;name&gt;_cascade.fits · _classified.fits · _summary.json</text>
+
+        <a href="#help/h-step-05"><title>05 Assemble: what it writes</title>
+          <rect class="box step" x="64" y="580" width="262" height="70" rx="10"/>
+          <text x="195" y="606" text-anchor="middle" class="ttl">05 Assemble</text>
+          <text x="195" y="625" text-anchor="middle" class="m">assemble.py</text>
+          <text x="195" y="641" text-anchor="middle" class="sub">all CCDs of the exposure</text>
+        </a>
+        <text x="352" y="604">Waits until every CCD of the exposure has arrived, then stacks their catalogs</text>
+        <text x="352" y="622">in CCD order, adding the image and ccd columns</text>
+
+        <rect class="box io" x="64" y="676" width="262" height="62" rx="10"/>
+        <text x="195" y="700" text-anchor="middle" class="ttl m">output/&lt;exposure&gt;/</text>
+        <text x="195" y="720" text-anchor="middle" class="m">&lt;exposure&gt;_cat.fits · run.json</text>
+        <text x="352" y="700">run.json: git commit, model path and SHA-256, seconds per image and step</text>
+        <text x="352" y="718" class="sub">Each step's command and log stay in the item folders, under logs/</text>
+      </svg>
+    </div>
+    <figcaption>Solid arrows: the item folder moving on to the next step. Dashed: 04 Classify also reads
+      what 02 Detect wrote, because 03 PSF runs its own detection pass for the PSF stars.</figcaption>
+  </figure>
+
+  <div class="hsub" id="h-units" data-k="exposure upload image ccd mosaic">
+    <h3>Uploads, exposures and images</h3>
+    <p>An <b>upload</b> is one FITS file dropped into the inbox (with its weight map, if any). It holds one
+      <b>exposure</b>. A mosaic camera such as Suprime-Cam writes one CCD per HDU, so 01 Split cuts it into one
+      <b>image</b> per CCD (<code>SUPA0155974p</code> → <code>SUPA0155974p_ccd0</code> … <code>_ccd9</code>).
+      Steps 02 to 05 work on images, and the final catalog is per exposure.</p>
+  </div>
+
+  <div class="hsub" id="h-folders" data-k="lifecycle input work processed failed retry hardlink item folder">
+    <h3>Folders and statuses</h3>
+    <p>Every step folder has four subfolders. The status shown on this page is the subfolder a file is in.</p>
+    <figure class="diagram" id="h-diagram-folders">
+      <div class="dg-wrap">
+        <svg class="dg small" viewBox="0 0 940 200" aria-label="How a file moves through the folders of a step">
+          <defs><marker id="dg-arr3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="arrowhead" d="M0,0 L10,5 L0,10 z"/></marker></defs>
+          <g marker-end="url(#dg-arr3)">
+            <path class="edge" d="M190,58 H268"/>
+            <path class="edge" d="M440,58 H518"/>
+            <path class="edge data" d="M690,58 H758"/>
+            <path class="edge" d="M355,86 V132"/>
+            <path class="edge" d="M270,162 H105 V88"/>
+          </g>
+          <text x="229" y="49" text-anchor="middle" class="sub">claimed</text>
+          <text x="479" y="49" text-anchor="middle" class="sub">done</text>
+          <text x="724" y="49" text-anchor="middle" class="sub">copy</text>
+          <text x="363" y="114" class="sub">error</text>
+          <text x="188" y="155" text-anchor="middle" class="sub">retry</text>
+          <rect class="box" x="20" y="30" width="170" height="56" rx="10"/>
+          <text x="105" y="53" text-anchor="middle" class="ttl m">input/</text>
+          <text x="105" y="72" text-anchor="middle" class="sub">pending</text>
+          <rect class="box step" x="270" y="30" width="170" height="56" rx="10"/>
+          <text x="355" y="53" text-anchor="middle" class="ttl m">work/</text>
+          <text x="355" y="72" text-anchor="middle" class="sub">being processed</text>
+          <rect class="box" x="520" y="30" width="170" height="56" rx="10"/>
+          <text x="605" y="53" text-anchor="middle" class="ttl m">processed/</text>
+          <text x="605" y="72" text-anchor="middle" class="sub">completed, kept</text>
+          <rect class="box io" x="760" y="30" width="160" height="56" rx="10"/>
+          <text x="840" y="53" text-anchor="middle" class="ttl">next step's input/</text>
+          <text x="840" y="72" text-anchor="middle" class="sub">hardlinked copy</text>
+          <rect class="box bad" x="270" y="134" width="170" height="56" rx="10"/>
+          <text x="355" y="157" text-anchor="middle" class="ttl m">failed/</text>
+          <text x="355" y="176" text-anchor="middle" class="sub">failed, with error.log</text>
+        </svg>
+      </div>
+    </figure>
+    <dl class="fields">
+      <div class="entry" id="h-folder-input"><dt>input/ (pending)</dt><dd>Waiting for the step. For 01 Split this is
+        the inbox (<code>inbox</code> is a link to <code>01_split/input</code>).</dd></div>
+      <div class="entry" id="h-folder-work"><dt>work/ (being processed)</dt><dd>Claimed by a rename, so an item
+        never runs twice. After a stop or a crash the next start resumes what was left here.</dd></div>
+      <div class="entry" id="h-folder-processed"><dt>processed/ (completed)</dt><dd>The step succeeded. The item is
+        handed to the next step's <code>input/</code> as a hardlinked copy, and this copy stays forever: steps
+        only add files, so the copies cost no disk space. An image therefore counts as completed in every step it
+        passed.</dd></div>
+      <div class="entry" id="h-folder-failed"><dt>failed/ (failed)</dt><dd>The step failed. <code>error.log</code>
+        holds the step, time, error and the last 40 lines of the step's log. An exposure with a failed image waits in
+        <code>05_assemble/input</code> until that image is retried.</dd></div>
+      <div class="entry" id="h-retry" data-k="retry again failed rerun"><dt>Retry</dt><dd><code>pipeline.py retry
+        STEP [NAME …]</code> moves failed items back to the step's <code>input/</code> (an upload back to the
+        inbox). In the container, run it as
+        <code>docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/pipeline:/data" stargal-pipeline retry STEP NAME</code>.
+        Fix the cause first (for example, install the missing model).</dd></div>
+      <div class="entry" id="h-item" data-k="item.json logs image folder"><dt>Item folder</dt><dd>One folder per
+        image: <code>item.json</code> (name, exposure, CCD, calibration, header facts and the history of every
+        step), <code>image/</code> (the image and its weight map), <code>logs/</code> (one log per step; its first
+        line is the command that was run) and the files each step added.</dd></div>
+    </dl>
+  </div>
+</section>
+
+<section class="hsec" id="h-step-01" data-k="split images.py calibration header">
+  <h2>01 Split</h2>
+  <p><code>python images.py split &lt;upload&gt; &lt;items&gt;</code>. It turns one upload into one item per
+    image, records each image's calibration and header facts in <code>item.json</code>, and checks that a model
+    exists for the instrument.</p>
+  <div class="table-wrap"><table class="ptable">
+    <thead><tr><th>What</th><th>Value</th><th>Why</th></tr></thead>
+    <tbody>
+      <tr class="entry" id="p-01-inputs" data-title="Accepted uploads"><td>Uploads</td><td class="val">&lt;name&gt;.fits: a 2-D image in HDU 1<br>&lt;base&gt;.fits.fz: a mosaic, one CCD per HDU 1…N</td><td>The two kinds of input the pipeline was built on: single images
+        (for example Rubin coadd cutouts) and Subaru Suprime-Cam exposures.</td></tr>
+      <tr class="entry" id="p-01-weight" data-title="Weight map"><td>Weight map</td><td class="val">&lt;name&gt;.weight.fits or &lt;base&gt;.weight.fits.fz, same HDUs</td><td>Optional. It marks the bad pixels (weight 0) for every later
+        step.</td></tr>
+      <tr class="entry" id="p-01-name" data-title="Image name (DET-ID)"><td>Image name</td><td class="val">&lt;base&gt;_ccd&lt;DET-ID&gt; (HDU number − 1 without DET-ID); a single image keeps &lt;name&gt;</td><td>The CCD's own number, so the names match the camera's CCD
+        numbering.</td></tr>
+      <tr class="entry" id="p-01-instrument" data-title="Instrument (model choice)"><td>Instrument</td><td class="val">INSTRUME; "Rubin" for nJy images without it; else "unknown"</td><td>Picks the classification model
+        <code>models/&lt;instrument&gt;/combined.pkl</code>. The split fails without it: a model is trained for one
+        camera's pixel scale, PSF and noise.</td></tr>
+      <tr class="entry" id="p-01-zp" data-title="Zero point (PHOTZP)" data-k="magnitude calibration"><td>Zero point</td><td class="val">PHOTZP (SUPA0155974p_ccd0: 33.0534)<br>31.4 when BUNIT = nJy</td><td>Magnitudes
+        in the calibration of the data reduction. 31.4 is the AB zero point of nJy (−2.5 log₁₀(10⁻⁹ / 3631)).</td></tr>
+      <tr class="entry" id="p-01-gain" data-title="Gain (GAIN)"><td>Gain</td><td class="val">GAIN, e⁻/ADU (ccd0: 3.32); 0 for nJy images</td><td>The photon noise of the sources in the flux errors. Coadds in
+        nJy have no meaningful gain: 0 means infinite gain (background noise only).</td></tr>
+      <tr class="entry" id="p-01-saturation" data-title="Saturation level (SATURATE)" data-k="saturated 45000"><td>Saturation</td><td class="val">SATURATE; else Suprime-Cam 45,000 ADU; else none</td><td>Suprime-Cam frames
+        are flat-fielded, so the saturation plateau moves with the CCD and amplifier (about 48,000–66,000 ADU on
+        SUPA0155974p). 45,000 flags everything above the lowest plateau.</td></tr>
+      <tr class="entry" id="p-01-scale" data-title="Pixel scale"><td>Pixel scale</td><td class="val">mean of the WCS pixel scales, ″/px (ccd0: 0.198)</td><td>Turns the PSF FWHM into arcsec (seeing) and fluxes per pixel into
+        mag/″² (MU_MAX).</td></tr>
+      <tr class="entry" id="p-01-header" data-title="Header fixes (TPV, CUNIT, RADESYS)" data-k="wcs wcslib tpv"><td>Header fixes</td><td class="val">CTYPE …-TAN with PV terms → RA---TPV / DEC--TPV<br>CUNIT 'degree' → 'deg'<br>RADECSYS → RADESYS</td><td>Suprime-Cam headers write
+        their TPV distortion polynomial as TAN + PV terms. wcslib (used by SE++ and astropy) needs these spellings
+        to read the astrometry right.</td></tr>
+      <tr class="entry" id="p-01-facts" data-title="Header facts" data-k="object band filter date-obs exptime airmass"><td>Header facts</td><td class="val">OBJECT · TELESCOP · FILTER01 / FILTER / BAND / FILTNAM · DATE-OBS (+ UT-STR / TIME-OBS / UT) · MJD-STR / MJD-OBS · EXPTIME / EXPOSURE · AIRMASS · centre from the WCS · NAXIS1 × NAXIS2</td><td>Stored under "fits" in
+        item.json for this page's filters. They don't change the processing.</td></tr>
+    </tbody>
+  </table></div>
+  <p>It fails, leaving the upload in <code>01_split/failed/</code>, when: there is no model for the instrument;
+    an image of the same name is already in the pipeline; the name has other characters than letters, digits and
+    <code>. _ + -</code>; the file isn't <code>.fits</code> / <code>.fits.fz</code>; or a <code>.fits</code> has no
+    2-D image in HDU 1.</p>
+</section>
+
+<section class="hsec" id="h-step-02" data-k="sourcextractor++ se++ detection sourcextractor source extractor">
+  <h2>02 Detect: SourceXtractor++</h2>
+  <p><code>run_sourcextractor.sh</code> runs SourceXtractor++ (SE++) 1.1.0 once per image. Here is the command
+    for <code>SUPA0155974p_ccd0</code> (<code>$ITEM</code> is its folder, the values come from its
+    <code>item.json</code>):</p>
+  <pre class="copyable"><code>sourcextractor++ \
+  --detection-image "$ITEM/image/SUPA0155974p_ccd0.fits[1]" \
+  --magnitude-zero-point 33.0534 \
+  --weight-image "$ITEM/image/SUPA0155974p_ccd0.weight.fits[1]" --weight-type weight --weight-threshold 0.5 \
+  --detection-image-gain 3.320 \
+  --detection-image-saturation 45000 \
+  --output-catalog-filename "$ITEM/SUPA0155974p_ccd0_cat.fits" \
+  --output-properties SourceIDs,PixelCentroid,WorldCentroid,IsophotalFlux,AutoPhotometry,ShapeParameters,SourceFlags,NDetectedPixels,PixelBoundaries \
+  --check-image-segmentation "$ITEM/SUPA0155974p_ccd0_seg.fits" \
+  --check-image-background "$ITEM/SUPA0155974p_ccd0_bkg.fits" \
+  --check-image-variance "$ITEM/SUPA0155974p_ccd0_var.fits" \
+  --thread-count 4</code></pre>
+  <p>Without a weight map, the three weight options are left out. Without a gain or saturation level (nJy
+    images), those options are left out too.</p>
+
+  <div class="hsub" id="h-step-02-set">
+    <h3>Options the pipeline sets</h3>
+    <div class="table-wrap"><table class="ptable">
+      <thead><tr><th>Option</th><th>Value</th><th>Why</th></tr></thead>
+      <tbody>
+        <tr class="entry" id="p-02-image"><td>--detection-image</td><td class="val">&lt;image&gt;[1]</td><td>01 Split writes every image in HDU 1. The same image is
+          measured, so detection and measurement pixels are identical.</td></tr>
+        <tr class="entry" id="p-02-zp"><td>--magnitude-zero-point</td><td class="val">item.json zero_point</td><td>Calibrated magnitudes (<code>auto_mag</code>, <code>isophotal_mag</code>), which the
+          classifier uses as a feature.</td></tr>
+        <tr class="entry" id="p-02-weight" data-k="bad pixels mask"><td>--weight-image<br>--weight-type<br>--weight-threshold</td><td class="val">&lt;weight&gt;[1]<br>weight<br>0.5</td><td>Bad pixels
+          (weight below 0.5) are kept out of detection and measurement. The Suprime-Cam weight maps are 0 or 1
+          (1.5% zeros on ccd0), so 0.5 separates bad from good. The weights are relative: SE++ scales them to the
+          noise it measures.</td></tr>
+        <tr class="entry" id="p-02-gain"><td>--detection-image-gain</td><td class="val">item.json gain (e⁻/ADU)</td><td>Adds the sources' photon noise to the flux and magnitude errors (and
+          so to S/N).</td></tr>
+        <tr class="entry" id="p-02-saturation"><td>--detection-image-saturation</td><td class="val">item.json saturation (ADU)</td><td>Sources with a pixel at or above it get the saturated flag
+          (4). 04 Classify classes those by MU_MAX alone, because SPREAD_MODEL and CLASS_STAR are meaningless on a
+          clipped core.</td></tr>
+        <tr class="entry" id="p-02-properties" data-k="columns output properties"><td>--output-properties</td><td class="val">SourceIDs, PixelCentroid, WorldCentroid, IsophotalFlux, AutoPhotometry, ShapeParameters, SourceFlags, NDetectedPixels, PixelBoundaries</td><td>Exactly what the later steps
+          and this page read: positions, AUTO and isophotal photometry, the shape ellipse, flags, footprint size
+          and bounding box (the SPREAD_MODEL window, the source images). See <a href="#help/h-columns">Catalog
+          columns</a>.</td></tr>
+        <tr class="entry" id="p-02-checks" data-k="maps segmentation background variance"><td>--check-image-segmentation<br>--check-image-background<br>--check-image-variance</td><td class="val">&lt;name&gt;_seg.fits<br>&lt;name&gt;_bkg.fits<br>&lt;name&gt;_var.fits</td><td>04 Classify measures
+          CLASS_STAR and MU_MAX on the segmentation footprints and SPREAD_MODEL on background-subtracted pixels,
+          weighted by the variance. The source images on this page use all three.</td></tr>
+        <tr class="entry" id="p-02-threads"><td>--thread-count</td><td class="val">4</td><td>Two images are detected at a time (02 Detect runs 2 items at once), 4 threads
+          each. The catalog's order is fixed (SE++ writes in segmentation order), so the thread count doesn't change
+          the results.</td></tr>
+      </tbody>
+    </table></div>
+  </div>
+
+  <div class="hsub" id="h-step-02-defaults" data-k="defaults kept">
+    <h3>SE++ defaults the pipeline keeps</h3>
+    <p>These options aren't given, so SE++ 1.1.0 uses its defaults (<code>sourcextractor++ --help</code> prints
+      them, and its config file <code>/opt/conda/share/conf/sourcextractor++.conf</code> holds only comments).
+      They were kept on purpose. They are SExtractor's own defaults, which 04 Classify's re-implementations of
+      CLASS_STAR, SPREAD_MODEL and MU_MAX assume. And the classifier was trained on catalogs made with exactly
+      these settings. <b>Change one and the model must be retrained</b>: the footprints, isophotes and AUTO
+      magnitudes it learned from would change.</p>
+    <div class="table-wrap"><table class="ptable">
+      <thead><tr><th>Option</th><th>Value</th><th>What it does, why it fits</th></tr></thead>
+      <tbody>
+        <tr class="entry" id="p-02-threshold" data-k="sigma detect thresh"><td>--detection-threshold</td><td class="val">1.5 (σ above the background)</td><td>A pixel belongs to a source when its
+          filtered value is 1.5 times the local background noise above the background. Same as SExtractor's
+          DETECT_THRESH 1.5, and 04 Classify uses 1.5σ as the analysis threshold (spread_model.py DETECT_THRESH),
+          where CLASS_STAR's lowest isophote and MU_THRESHOLD start. Keep the two equal.</td></tr>
+        <tr class="entry" id="p-02-minarea"><td>--detection-minimum-area</td><td class="val">3 px</td><td>Fewer connected pixels above the threshold: not a source (no catalog
+          row). SExtractor's DETECT_MINAREA 3.</td></tr>
+        <tr class="entry" id="p-02-filter" data-k="convolution kernel smoothing"><td>--segmentation-use-filtering<br>--segmentation-filter</td><td class="val">on<br>the built-in 3×3 kernel</td><td>The image is smoothed with the 1-2-1 / 2-4-2 / 1-2-1 kernel (FWHM 2 px) before
+          thresholding, which favours sources over single noisy pixels. Checked to give exactly SExtractor's
+          <code>default.conv</code>. Only detection uses the filtered image.</td></tr>
+        <tr class="entry" id="p-02-segmentation"><td>--segmentation-algorithm</td><td class="val">LUTZ</td><td>The classic one-pass connected-pixel detection of SExtractor.</td></tr>
+        <tr class="entry" id="p-02-deblend" data-k="deblending deblend multithreshold contrast blended"><td>--partition-multithreshold<br>--partition-threshold-count<br>--partition-minimum-contrast<br>--partition-minimum-area</td><td class="val">on<br>32<br>0.005<br>3 px</td><td>A detection is split into several sources when, among 32
+          levels between its threshold and its peak, a branch holds at least 0.5% of its flux. SExtractor's
+          DEBLEND_NTHRESH 32 and DEBLEND_MINCONT 0.005. Split sources get the blended flag (2) and share one
+          label in the segmentation map.</td></tr>
+        <tr class="entry" id="p-02-cleaning"><td>--use-cleaning</td><td class="val">off</td><td>No removal of spurious detections around bright sources. SExtractor's CLEAN
+          is on by default: the one difference from SExtractor's defaults in this table.</td></tr>
+        <tr class="entry" id="p-02-background" data-k="sky mesh back_size"><td>--background-cell-size<br>--smoothing-box-size</td><td class="val">64 px<br>3 cells</td><td>The background and its noise are estimated in 64×64 px cells, median-filtered
+          over 3×3 cells and interpolated: the <code>_bkg</code> and <code>_var</code> maps. SExtractor's BACK_SIZE 64
+          and BACK_FILTERSIZE 3. On ccd0: background 2209.5, noise 27.9 ADU.</td></tr>
+        <tr class="entry" id="p-02-kron" data-k="auto photometry mag_auto"><td>--auto-kron-factor<br>--auto-kron-min-radius</td><td class="val">2.5<br>3.5</td><td>MAG_AUTO: the flux in an ellipse 2.5 times the Kron radius, at least 3.5.
+          SExtractor's PHOT_AUTOPARAMS 2.5, 3.5.</td></tr>
+        <tr class="entry" id="p-02-interpolation"><td>--detection-image-interpolation<br>--detection-image-interpolation-gap</td><td class="val">on<br>5 px</td><td>Bad pixels in the detection image are interpolated over gaps up to 5 px, so a
+          masked column doesn't cut a source in two.</td></tr>
+        <tr class="entry" id="p-02-symmetry"><td>--weight-use-symmetry</td><td class="val">on</td><td>In photometry, a bad pixel is replaced by its mirror across the source's
+          centre.</td></tr>
+        <tr class="entry" id="p-02-other"><td>Everything else</td><td class="val">SE++ 1.1.0 defaults</td><td>Model fitting, grouping for it, association catalogs, external flags,
+          machine-learning detection: features the pipeline doesn't request.</td></tr>
+      </tbody>
+    </table></div>
+  </div>
+
+  <div class="hsub" id="h-step-02-out">
+    <h3>What it writes</h3>
+    <dl class="fields">
+      <div class="entry" id="h-out-cat"><dt>&lt;name&gt;_cat.fits</dt><dd>The catalog, one row per source (ccd0: 5,980).
+        See <a href="#help/h-columns">Catalog columns</a>.</dd></div>
+      <div class="entry" id="h-out-bkg"><dt>&lt;name&gt;_bkg.fits</dt><dd>The background map, in the image's units (ADU
+        for Suprime-Cam).</dd></div>
+      <div class="entry" id="h-out-var"><dt>&lt;name&gt;_var.fits</dt><dd>The variance map (units²). Its square root is
+        the sky noise σ used on this page.</dd></div>
+      <div class="entry" id="h-out-seg" data-k="footprint label detection_id"><dt>&lt;name&gt;_seg.fits</dt><dd>The
+        segmentation map: every pixel of a detection holds its <code>detection_id</code>, 0 is sky. Sources
+        deblended from one detection share its label. Detections below the minimum area keep a label but have no
+        catalog row.</dd></div>
+    </dl>
+  </div>
+</section>
+
+<section class="hsec" id="h-step-03" data-k="psfex sextractor psf seeing fwhm stars">
+  <h2>03 PSF: SExtractor + PSFEx</h2>
+  <p><code>config/psf_pipeline.sh &lt;name&gt;</code> with <code>REFERENCE=0</code>. PSFEx reads a classic
+    SExtractor catalog with a stamp of every candidate star, so this step runs its own SExtractor pass on the
+    image. It doesn't use SE++'s catalog. For ccd0:</p>
+  <pre class="copyable"><code># 1. the image and weight map as plain FITS files (HDU 1 → primary HDU), in psf/
+source-extractor "$ITEM/psf/SUPA0155974p_ccd0.fits" -c /opt/conda/share/sextractor/default.sex \
+  -FILTER_NAME /opt/conda/share/sextractor/default.conv \
+  -MAG_ZEROPOINT 33.0534 -GAIN 3.320 -SATUR_LEVEL 45000 -PIXEL_SCALE 0 -VERBOSE_TYPE QUIET \
+  -WEIGHT_TYPE MAP_WEIGHT -WEIGHT_IMAGE "$ITEM/psf/SUPA0155974p_ccd0.weight.fits" \
+  -PARAMETERS_NAME config/prepsfex.param -CATALOG_TYPE FITS_LDAC \
+  -CATALOG_NAME "$ITEM/psf/SUPA0155974p_ccd0_prepsfex.cat" \
+  -DETECT_THRESH 5 -ANALYSIS_THRESH 5 -DETECT_MINAREA 5 -PHOT_APERTURES 15
+python config/stellar_locus.py "$ITEM/psf/SUPA0155974p_ccd0_prepsfex.cat"    # prints 3.02,4.08
+psfex "$ITEM/psf/SUPA0155974p_ccd0_prepsfex.cat" -c /opt/conda/share/psfex/default.psfex \
+  -PSF_DIR "$ITEM/psf" -PSF_SAMPLING 1.0 -PSF_SIZE 25,25 -PSFVAR_DEGREES 2 -SAMPLE_FWHMRANGE 3.02,4.08 \
+  -CHECKPLOT_TYPE NONE -CHECKIMAGE_TYPE NONE \
+  -WRITE_XML Y -XML_NAME "$ITEM/psf/SUPA0155974p_ccd0_psfex.xml" -NTHREADS 4 -VERBOSE_TYPE QUIET</code></pre>
+
+  <div class="hsub" id="h-step-03-sex">
+    <h3>The SExtractor 2.28 pass</h3>
+    <p>Its configuration is SExtractor's <code>default.sex</code> with these changes:</p>
+    <div class="table-wrap"><table class="ptable">
+      <thead><tr><th>Parameter</th><th>Value</th><th>Why</th></tr></thead>
+      <tbody>
+        <tr class="entry" id="p-03-thresh"><td>DETECT_THRESH<br>ANALYSIS_THRESH<br>DETECT_MINAREA</td><td class="val">5σ<br>5σ<br>5 px</td><td>Only bright, well-measured sources can be PSF stars: a high threshold keeps the
+          candidate list short and clean (PSFEx then also asks for S/N &gt; 20).</td></tr>
+        <tr class="entry" id="p-03-aperture" data-k="flux_aper normalisation"><td>PHOT_APERTURES</td><td class="val">15 px (diameter)</td><td>FLUX_APER(1) is how PSFEx normalises each star (PHOTFLUX_KEY). 15 px is
+          about 4 FWHM, so it holds nearly all of a star's flux.</td></tr>
+        <tr class="entry" id="p-03-param" data-k="vignet prepsfex.param"><td>PARAMETERS_NAME</td><td class="val">config/prepsfex.param: VIGNET(35,35), X_IMAGE, Y_IMAGE, FLUX_APER, FLUXERR_APER, FLUX_RADIUS, ELONGATION, FLAGS, SNR_WIN</td><td>VIGNET are the 35×35 px
+          stamps PSFEx builds the PSF from (larger than the 25 px PSF, to leave room for centring). The other columns
+          pick the stars.</td></tr>
+        <tr class="entry" id="p-03-catalog"><td>CATALOG_TYPE</td><td class="val">FITS_LDAC</td><td>The format PSFEx reads.</td></tr>
+        <tr class="entry" id="p-03-calib"><td>MAG_ZEROPOINT<br>GAIN<br>SATUR_LEVEL</td><td class="val">from item.json<br>from item.json<br>from item.json (10⁹ if none)</td><td>The same calibration as 02 Detect. Saturated stars get
+          flag 4 and are left out.</td></tr>
+        <tr class="entry" id="p-03-weight"><td>WEIGHT_TYPE<br>WEIGHT_IMAGE</td><td class="val">MAP_WEIGHT<br>the weight map</td><td>Bad pixels are left out, as in 02 Detect.</td></tr>
+        <tr class="entry" id="p-03-scale"><td>PIXEL_SCALE</td><td class="val">0</td><td>Read from the WCS.</td></tr>
+        <tr class="entry" id="p-03-filter"><td>FILTER_NAME</td><td class="val">default.conv (3×3, FWHM 2 px)</td><td>The same detection filter as SE++'s.</td></tr>
+        <tr class="entry" id="p-03-defaults"><td>Kept from default.sex</td><td class="val">DEBLEND_NTHRESH 32, DEBLEND_MINCONT 0.005, CLEAN Y (1.0), BACK_SIZE 64, BACK_FILTERSIZE 3, FILTER Y</td><td>SExtractor's standard settings, as in 02 Detect.</td></tr>
+      </tbody>
+    </table></div>
+  </div>
+
+  <div class="hsub" id="h-step-03-locus" data-k="stellar locus star selection sample_fwhmrange flux_radius">
+    <h3>Choosing the PSF stars: the stellar locus</h3>
+    <p><code>config/stellar_locus.py</code> gives PSFEx the range of star sizes (SAMPLE_FWHMRANGE). PSFEx alone
+      picks stars around the most common size of all candidates. In a galaxy-rich field (a cluster, like RXJ1053)
+      that can be compact galaxies, which would broaden the PSF. Stars all have the same size, so they form a
+      narrow peak.</p>
+    <div class="table-wrap"><table class="ptable">
+      <thead><tr><th>Step</th><th>Value</th><th>Why</th></tr></thead>
+      <tbody>
+        <tr class="entry" id="p-03-cuts" data-title="Star candidates"><td>Candidates</td><td class="val">FLAGS = 0, SNR_WIN &gt; 50, ELONGATION &lt; 1.3, FLUX_RADIUS &gt; 0</td><td>Bright, round,
+          unblended, unsaturated sources: where stars are.</td></tr>
+        <tr class="entry" id="p-03-histogram" data-title="Size histogram"><td>Size</td><td class="val">2 × FLUX_RADIUS, 1–20 px in 0.1 px bins, smoothed with weights 1 2 3 2 1</td><td>2 × the half-light radius
+          is the FWHM for a Gaussian star. The smoothing keeps one noisy bin from winning.</td></tr>
+        <tr class="entry" id="p-03-range" data-title="SAMPLE_FWHMRANGE ±15%"><td>Range</td><td class="val">0.85 × mode to 1.15 × mode (ccd0: 3.02–4.08 px)</td><td>Wide enough for the PSF's
+          variation across the CCD, narrow enough to leave out compact galaxies.</td></tr>
+      </tbody>
+    </table></div>
+  </div>
+
+  <div class="hsub" id="h-step-03-psfex">
+    <h3>PSFEx 3.24</h3>
+    <p>Its configuration is PSFEx's <code>default.psfex</code> with these changes:</p>
+    <div class="table-wrap"><table class="ptable">
+      <thead><tr><th>Parameter</th><th>Value</th><th>Why</th></tr></thead>
+      <tbody>
+        <tr class="entry" id="p-03-sampling"><td>PSF_SAMPLING</td><td class="val">1.0</td><td>One PSF pixel per image pixel. 04 Classify places the PSF on the image pixels
+          (it refuses any other sampling), and a FWHM of ~3.6 px is well sampled.</td></tr>
+        <tr class="entry" id="p-03-size"><td>PSF_SIZE</td><td class="val">25,25 px</td><td>About 7 FWHM: the PSF's wings fit. Also the default.</td></tr>
+        <tr class="entry" id="p-03-variability" data-k="psfvar degree polynomial"><td>PSFVAR_KEYS<br>PSFVAR_DEGREES</td><td class="val">X_IMAGE, Y_IMAGE (default)<br>2</td><td>The PSF changes across the CCD as a
+          polynomial of degree 2 in X and Y (6 components). 04 Classify evaluates it at every source.</td></tr>
+        <tr class="entry" id="p-03-fwhmrange"><td>SAMPLE_FWHMRANGE</td><td class="val">from the stellar locus</td><td>See above. PSFEx then still selects automatically within it
+          (SAMPLE_AUTOSELECT Y, SAMPLE_VARIABILITY 0.2).</td></tr>
+        <tr class="entry" id="p-03-psfex-defaults"><td>Kept from default.psfex</td><td class="val">BASIS_TYPE PIXEL_AUTO, BASIS_NUMBER 20, PSF_ACCURACY 0.01, SAMPLE_MINSN 20, SAMPLE_MAXELLIP 0.3, PHOTFLUX_KEY FLUX_APER(1), CENTER_KEYS X_IMAGE, Y_IMAGE</td><td>PSFEx's
+          standard settings. Stars need S/N &gt; 20 and (A−B)/(A+B) &lt; 0.3.</td></tr>
+        <tr class="entry" id="p-03-checks"><td>CHECKPLOT_TYPE<br>CHECKIMAGE_TYPE<br>WRITE_XML<br>NTHREADS</td><td class="val">NONE<br>NONE<br>Y<br>4</td><td>No diagnostic plots or images, which saves
+          time. The XML report keeps the command line and statistics. Three images run at a time.</td></tr>
+      </tbody>
+    </table></div>
+    <dl class="fields">
+      <div class="entry" id="h-out-psf" data-k="psf_fwhm accepted seeing"><dt>psf/&lt;name&gt;_prepsfex.psf</dt><dd>The PSF
+        model. Its header has PSF_FWHM (px; ccd0: 3.58) and ACCEPTED (stars used; ccd0: 159 of 163). This page's
+        <b>Seeing</b> is PSF_FWHM × the pixel scale (ccd0: 0.708″), and <b>PSF stars</b> is ACCEPTED.</dd></div>
+      <div class="entry" id="h-out-psfxml"><dt>psf/&lt;name&gt;_psfex.xml</dt><dd>PSFEx's report, with its exact command
+        line (Command_Line, including the SAMPLE_FWHMRANGE used), configuration and statistics. The plain image
+        copies and the SExtractor catalog are deleted after the step.</dd></div>
+    </dl>
+    <p>Without <code>REFERENCE=0</code>, the script would also run SExtractor once more with this PSF, giving
+      classic SPREAD_MODEL and CLASS_STAR to validate the re-implementations against. The pipeline doesn't need
+      it.</p>
+  </div>
+</section>
+
+<section class="hsec" id="h-step-04" data-k="classification cascade classify combined.py model trees">
+  <h2>04 Classify: the cascade</h2>
+  <p><code>combined.py cascade</code> measures three classic star/galaxy indicators on SE++'s footprints and
+    combines them with gradient-boosted trees. SPREAD_MODEL takes about 97% of the measuring time, so it is
+    measured only for the sources the two cheaper ones leave unsure.</p>
+  <figure class="diagram" id="h-diagram-cascade">
+    <div class="dg-wrap">
+      <svg class="dg" viewBox="0 0 940 704" aria-label="How 04 Classify decides the type of each source">
+        <defs><marker id="dg-arr2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="arrowhead" d="M0,0 L10,5 L0,10 z"/></marker></defs>
+        <g marker-end="url(#dg-arr2)">
+          <path class="edge" d="M340,60 V82"/>
+          <path class="edge" d="M340,150 V170"/>
+          <path class="edge" d="M480,210 H608"/>
+          <path class="edge" d="M340,248 V270"/>
+          <path class="edge" d="M340,338 V360"/>
+          <path class="edge" d="M490,400 H608"/>
+          <path class="edge" d="M340,438 V460"/>
+          <path class="edge" d="M340,528 V550"/>
+          <path class="edge" d="M340,602 V624"/>
+          <path class="edge" d="M765,432 V659 H562"/>
+        </g>
+        <path class="edge" d="M920,210 H930 V659 H765"/>
+        <text x="540" y="201" text-anchor="middle" class="sub">yes</text>
+        <text x="350" y="264" class="sub">no</text>
+        <text x="548" y="391" text-anchor="middle" class="sub">no: sure</text>
+        <text x="350" y="454" class="sub">yes: unsure</text>
+
+        <rect class="box io" x="120" y="12" width="440" height="48" rx="10"/>
+        <text x="340" y="33" text-anchor="middle" class="ttl">Each source of the SE++ catalog</text>
+        <text x="340" y="51" text-anchor="middle" class="m">&lt;name&gt;_cat.fits + the _bkg, _var and _seg maps</text>
+
+        <a href="#help/h-step-04-measure"><title>The measurements</title>
+          <rect class="box" x="120" y="84" width="440" height="66" rx="10"/>
+          <text x="340" y="108" text-anchor="middle" class="ttl">Measured for every source</text>
+          <text x="340" y="127" text-anchor="middle" class="sub">CLASS_STAR · MU_MAX · MU_THRESHOLD · MU_MAX class</text>
+          <text x="340" y="143" text-anchor="middle" class="sub">on its footprint, from the 1.5σ analysis threshold</text>
+        </a>
+
+        <polygon class="box" points="340,172 480,210 340,248 200,210"/>
+        <text x="340" y="206" text-anchor="middle" class="ttl">Saturated?</text>
+        <text x="340" y="223" text-anchor="middle" class="sub">SE++ flag 4</text>
+
+        <a href="#help/p-04-muclass"><title>The MU_MAX class</title>
+          <rect class="box" x="610" y="172" width="310" height="76" rx="10"/>
+          <text x="765" y="196" text-anchor="middle" class="ttl">Class from MU_MAX alone</text>
+          <text x="765" y="215" text-anchor="middle" class="sub">on the saturation plateau (±0.5 mag):</text>
+          <text x="765" y="232" text-anchor="middle" class="sub">point_source; otherwise undefined</text>
+        </a>
+
+        <a href="#help/p-04-fast"><title>The fast model</title>
+          <rect class="box step" x="120" y="272" width="440" height="66" rx="10"/>
+          <text x="340" y="296" text-anchor="middle" class="ttl">Fast trees → p(star)</text>
+          <text x="340" y="315" text-anchor="middle" class="sub">CLASS_STAR · MAG_AUTO · MU_MAX − MAG_AUTO offset</text>
+          <text x="340" y="331" text-anchor="middle" class="sub">from the stellar locus</text>
+        </a>
+
+        <polygon class="box" points="340,362 490,400 340,438 190,400"/>
+        <text x="340" y="396" text-anchor="middle" class="ttl">0.1 &lt; p(star) &lt; 0.9 ?</text>
+        <text x="340" y="413" text-anchor="middle" class="sub">|p − 0.5| &lt; CASCADE_MARGIN 0.4</text>
+
+        <rect class="box" x="610" y="368" width="310" height="64" rx="10"/>
+        <text x="765" y="394" text-anchor="middle" class="ttl">Keep the fast p(star)</text>
+        <text x="765" y="413" text-anchor="middle" class="sub">about 70% of the sources (Subaru frame)</text>
+
+        <a href="#help/p-04-spread"><title>SPREAD_MODEL</title>
+          <rect class="box" x="120" y="462" width="440" height="66" rx="10"/>
+          <text x="340" y="486" text-anchor="middle" class="ttl">Measure SPREAD_MODEL ± its error</text>
+          <text x="340" y="505" text-anchor="middle" class="sub">the PSFEx PSF fitted at the source, against the PSF</text>
+          <text x="340" y="521" text-anchor="middle" class="sub">convolved with an exponential of scale FWHM / 16</text>
+        </a>
+
+        <a href="#help/p-04-full"><title>The full model</title>
+          <rect class="box step" x="120" y="552" width="440" height="50" rx="10"/>
+          <text x="340" y="574" text-anchor="middle" class="ttl">Full trees → p(star)</text>
+          <text x="340" y="592" text-anchor="middle" class="sub">the fast inputs + SPREAD_MODEL + SPREAD_MODEL / its error</text>
+        </a>
+
+        <rect class="box out" x="120" y="626" width="440" height="66" rx="10"/>
+        <text x="340" y="650" text-anchor="middle" class="ttl">object_type</text>
+        <text x="340" y="669" text-anchor="middle" class="sub">p(star) ≥ 0.5: point_source · p(star) &lt; 0.5: spread_source</text>
+        <text x="340" y="685" text-anchor="middle" class="sub">(cascade_class 0 / 1; undefined is −1)</text>
+      </svg>
+    </div>
+    <figcaption>One source's path through 04 Classify. The fast and full trees are the two models of
+      <code>models/&lt;instrument&gt;/combined.pkl</code>.</figcaption>
+  </figure>
+  <pre class="copyable"><code>python -W ignore combined.py cascade --samples "$ITEM/image" --output "$ITEM" --only SUPA0155974p_ccd0 \
+  --model /data/models/SuprimeCam/combined.pkl --jobs 6 --catalog-suffix _classified --summary</code></pre>
+  <p><code>--jobs</code> is the computer's CPUs / 2 (two images run at a time). It sets only the SPREAD_MODEL
+    threads: the results are identical with any value.</p>
+
+  <div class="hsub" id="h-step-04-measure" data-k="class_star mu_max spread_model measurements">
+    <h3>The measurements</h3>
+    <div class="table-wrap"><table class="ptable">
+      <thead><tr><th>Quantity</th><th>How</th><th>Why</th></tr></thead>
+      <tbody>
+        <tr class="entry" id="p-04-threshold" data-title="Analysis threshold" data-k="1.5 sigma detthr"><td>Analysis threshold</td><td class="val">1.5 × √(median of the variance map over good pixels)</td><td>SExtractor's analysis threshold
+          uses the global background noise, not the local map. 1.5 matches the detection threshold (header DETTHR).</td></tr>
+        <tr class="entry" id="p-04-isophotes" data-title="Isophotal areas" data-k="isophotes"><td>Peak and 8 isophotal areas</td><td class="val">on the footprint (segmentation label = detection_id), background-subtracted, unfiltered; levels threshold × (peak / threshold)^(i/8), i = 0…7</td><td>SExtractor's
+          spacing of the CLASS_STAR inputs.</td></tr>
+        <tr class="entry" id="p-04-classstar" data-title="CLASS_STAR" data-k="stellarity neural network nnw"><td>CLASS_STAR</td><td class="val">SExtractor's neural network (config/default.nnw, version 1.3) on the 8 areas in units of the seeing disk, the peak / threshold and the seeing (PSF FWHM in ″)</td><td>SExtractor's stellarity index, ~1 for
+          stars, ~0 for galaxies. The weights were made for 1.5–5 px FWHM (Suprime-Cam: ~3.6 px).</td></tr>
+        <tr class="entry" id="p-04-mumax" data-title="MU_MAX and MU_THRESHOLD" data-k="surface brightness peak"><td>MU_MAX, MU_THRESHOLD</td><td class="val">−2.5 log₁₀(peak / pixel scale²) + zero point; the same for the threshold (99 when ≤ 0)</td><td>SExtractor's peak surface brightness, mag/″². A star's peak is a fixed fraction of its
+          flux, so MU_MAX − MAG_AUTO is constant for stars and larger for galaxies.</td></tr>
+        <tr class="entry" id="p-04-locus" data-title="Stellar locus (MU_MAX − MAG_AUTO)" data-k="mulocus muscatt"><td>Stellar locus</td><td class="val">median of MU_MAX − MAG_AUTO within 0.15 mag of its mode (0.02 mag bins), among unsaturated sources with 17.5 &lt; MAG_AUTO &lt; 21; scatter: 1.4826 × MAD within 0.3 mag</td><td>Bright
+          stars pile up there, galaxies spread out above. Measured on each image, since it moves with the seeing
+          (ccd0: −0.684, scatter 0.045; header MULOCUS, MUSCATT). The offset from it (<code>mu_locus_offset</code>) is a model input.</td></tr>
+        <tr class="entry" id="p-04-muclass" data-title="MU_MAX class" data-k="mu_class saturated plateau"><td>MU_MAX class</td><td class="val">point if offset &lt; 3 √(scatter² + noise²), noise from MU_THRESHOLD; saturated: point if MU_MAX &lt; plateau + 0.5 (plateau: their median), else undefined</td><td>A saturated core is clipped at the
+          plateau, so MU_MAX is the only usable indicator for those sources. Saturated sources well below the plateau are
+          bleed-trail pieces.</td></tr>
+        <tr class="entry" id="p-04-spread" data-title="SPREAD_MODEL" data-k="spreaderr_model psf fit"><td>SPREAD_MODEL, SPREADERR_MODEL</td><td class="val">(G·t)/(φ·t) − (G·φ)/(φ·φ). φ: the PSF at the source, centred by a Newton fit (≤ 10 iterations, ≤ 2 px from the centroid); G: φ convolved with an exponential of scale 1.06 × FWHM / 16; t: the background-subtracted pixels in a circle (side (bounding box + 25) × 1.2, odd, ≤ 511 px), bad pixels left out, weighted by the variance map</td><td>SExtractor's
+          SPREAD_MODEL (Desai et al. 2012): ~0 for point sources, &gt; 0 for resolved ones. 1.06 reproduces SExtractor's
+          own rasterisation to ~10⁻⁴.</td></tr>
+        <tr class="entry" id="p-04-extended" data-title="extended_class (DES)"><td>extended_class</td><td class="val">DES Y1 EXTENDED_CLASS from SPREAD_MODEL ± error (0–3, −1 unmeasured)</td><td>For reference only, in <code>_cascade.fits</code>: the models don't use it.</td></tr>
+      </tbody>
+    </table></div>
+  </div>
+
+  <div class="hsub" id="h-step-04-models" data-k="model trees gradient boosting training features">
+    <h3>The models and the decision</h3>
+    <div class="table-wrap"><table class="ptable">
+      <thead><tr><th>What</th><th>Value</th><th>Why</th></tr></thead>
+      <tbody>
+        <tr class="entry" id="p-04-algorithm" data-title="Classifier (gradient-boosted trees)" data-k="histgradientboostingclassifier sklearn"><td>Algorithm</td><td class="val">scikit-learn 1.9.1 HistGradientBoostingClassifier, max_iter 300, random_state 0, other settings default</td><td>Trees need no scaling of the inputs and
+          classify a CCD's sources in hundredths of a second. The fixed seed makes training repeatable.</td></tr>
+        <tr class="entry" id="p-04-fast" data-title="Fast model inputs"><td>Fast model</td><td class="val">CLASS_STAR (missing: 0.5); MU_MAX − MAG_AUTO offset from the locus, clipped to ±5 (5 when the MU_MAX class is undefined); MAG_AUTO clipped to 10–30 (missing: 30)</td><td>Cheap to measure for every
+          source.</td></tr>
+        <tr class="entry" id="p-04-full" data-title="Full model inputs"><td>Full model</td><td class="val">the fast inputs + SPREAD_MODEL (missing: 1.0) + SPREAD_MODEL / SPREADERR_MODEL clipped to ±50</td><td>Adds the comparison with the PSF itself. On held-out
+          injected sources it lifts the accuracy from 96.2% (fast) to 98.2%.</td></tr>
+        <tr class="entry" id="p-04-margin" data-title="CASCADE_MARGIN 0.4" data-k="unsure measured"><td>Cascade margin</td><td class="val">0.4: SPREAD_MODEL when |fast p(star) − 0.5| &lt; 0.4 and unsaturated</td><td>On held-out injected sources: 97.8% right with SPREAD_MODEL for ~30%
+          of the sources, against 96.2% for the fast model alone and 98.2% for the full model on all. Tune it on the
+          data it runs on.</td></tr>
+        <tr class="entry" id="p-04-decision" data-title="Decision p(star) ≥ 0.5"><td>Decision</td><td class="val">p(star) ≥ 0.5: point_source; else spread_source; saturated: the MU_MAX class</td><td>p(star) is the trees'
+          probability that the source is a star: 0.5 picks the more likely class.</td></tr>
+        <tr class="entry" id="p-04-training" data-title="Training data" data-k="injected gaia realizations"><td>Training (a separate process)</td><td class="val">run_cnn_comparison.sh, combined.py train: synthetic stars (the local PSF) and Sérsic galaxies, half each, 19–25 mag, injected into CCDs 0–7 of the Subaru frame (6 copies × 1,200 per CCD) and measured with these same settings; plus the unsaturated Gaia stars of those CCDs, each weighing 30 injected sources. CCDs 8 and 9 are held out for testing.</td><td>The injected sources'
+          labels are known exactly and they sit on the real background, noise and neighbours. The Gaia stars add
+          real stars to the synthetic ones.</td></tr>
+      </tbody>
+    </table></div>
+    <p>The model file's path and SHA-256 are recorded in each image's history and in <code>run.json</code>.
+      Only a model from the training process should be installed in <code>models/</code>.</p>
+  </div>
+
+  <div class="hsub" id="h-step-04-out">
+    <h3>What it writes</h3>
+    <dl class="fields">
+      <div class="entry" id="h-out-cascade" data-k="t_ timing header"><dt>&lt;name&gt;_cascade.fits</dt><dd>The SE++ catalog
+        plus every measurement and the cascade's result (see <a href="#help/h-columns-cascade">its columns</a>).
+        Header: DETTHR, MULOCUS, MUSCATT and the seconds of each part (T_READ, T_ISOPHO, T_CLASS_, T_MU_MAX, T_SPREAD,
+        T_TREES). This page's source search reads it.</dd></div>
+      <div class="entry" id="h-out-classified"><dt>&lt;name&gt;_classified.fits</dt><dd>The SE++ catalog with one more
+        column, <code>object_type</code>: what 05 Assemble stacks.</dd></div>
+      <div class="entry" id="h-out-summary"><dt>&lt;name&gt;_summary.json</dt><dd>The counts per type and of SPREAD_MODEL
+        measurements, kept in the image's history.</dd></div>
+    </dl>
+  </div>
+</section>
+
+<section class="hsec" id="h-step-05" data-k="assemble output run.json exposure catalog">
+  <h2>05 Assemble</h2>
+  <p>The images of an exposure wait in <code>05_assemble/input</code> until all of them are there. Then
+    <code>assemble.py</code> stacks their <code>_classified.fits</code> catalogs in CCD order, adds the
+    <code>image</code> and <code>ccd</code> columns first, and writes <code>output/&lt;exposure&gt;/</code>. That
+    folder appears complete or not at all.</p>
+  <dl class="fields">
+    <div class="entry" id="h-out-exposure"><dt>&lt;exposure&gt;_cat.fits</dt><dd>Every source of the exposure (SUPA0155974p:
+      56,999). <code>source_id</code> restarts on every CCD, so a source is identified by (<code>image</code>,
+      <code>source_id</code>). Header: EXPOSURE, NIMAGES.</dd></div>
+    <div class="entry" id="h-out-run" data-k="git commit sha256 versions"><dt>run.json</dt><dd>The exposure, upload and
+      instrument; when it finished; the model's path and SHA-256; the git commit of the code (GIT_COMMIT of the image
+      build; on the host also the Docker image IDs and whether the working tree had changes); and the seconds of
+      every step for every image.</dd></div>
+  </dl>
+</section>
+
+<section class="hsec" id="h-reproduce" data-k="reproduce reproducibility versions rerun analyse">
+  <h2>Reproducing a result</h2>
+  <p>Everything a result depends on is recorded:</p>
+  <div class="table-wrap"><table class="ptable">
+    <thead><tr><th>What</th><th>Where</th></tr></thead>
+    <tbody>
+      <tr class="entry" id="h-rep-code" data-title="Code version"><td>Code</td><td><code>run.json</code> git_commit: check out that commit and
+        rebuild the image.</td></tr>
+      <tr class="entry" id="h-rep-versions" data-title="Tool versions" data-k="sourcextractor sextractor psfex scikit-learn numpy astropy python"><td>Tools</td><td>The <code>stargal-pipeline</code> image: SourceXtractor++ 1.1.0,
+        SExtractor 2.28.0, PSFEx 3.24.2, Python 3.11, numpy 2.3.5, astropy 6.1.7, scikit-learn 1.9.1.
+        <code>pipeline.Dockerfile</code> pins sourcextractor 1.1.0, SExtractor 2.28, PSFEx 3.24, scikit-learn 1.9.1
+        and numpy &lt; 2.4. Print them with <code>docker run --rm --entrypoint /usr/local/bin/_entrypoint.sh
+        stargal-pipeline bash -c 'sourcextractor++ --version; source-extractor -v; psfex -v'</code>.</td></tr>
+      <tr class="entry" id="h-rep-calibration" data-title="Calibration values"><td>Zero point, gain, saturation, pixel scale</td><td><code>item.json</code> of each image.</td></tr>
+      <tr class="entry" id="h-rep-commands" data-title="Commands run"><td>Commands</td><td>The first line of each log in <code>logs/</code>; PSFEx's full
+        command line in <code>psf/&lt;name&gt;_psfex.xml</code>.</td></tr>
+      <tr class="entry" id="h-rep-model" data-title="Model checksum"><td>Model</td><td>Its SHA-256 in <code>run.json</code> and in the 04 Classify entry
+        of each image's history in <code>item.json</code> (File details → History shows its path).</td></tr>
+      <tr class="entry" id="h-rep-derived" data-title="Per-image fitted values"><td>Values fitted per image</td><td>PSF FWHM and stars (the .psf header);
+        the PSF star size range (the .xml); stellar locus and scatter (MULOCUS, MUSCATT in
+        <code>_cascade.fits</code>).</td></tr>
+    </tbody>
+  </table></div>
+
+  <div class="hsub" id="h-rep-rerun" data-k="by hand manually container commands">
+    <h3>Running the steps again by hand</h3>
+    <p>In the pipeline's image, on a copy of a finished image. This was checked to give the same catalog, maps, PSF
+      and classification, bit for bit, as the pipeline did:</p>
+    <pre class="copyable"><code>docker run --rm -it --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD/pipeline:/data:ro" \
+  --entrypoint /usr/local/bin/_entrypoint.sh stargal-pipeline bash
+cd /app
+N=SUPA0155974p_ccd0; R=/tmp/redo
+mkdir -p $R && cp -r /data/05_assemble/processed/$N/image $R/
+SAMPLES=$R/image OUTPUT=$R ./run_sourcextractor.sh                 # 02 Detect
+SAMPLES=$R/image OUTPUT=$R REFERENCE=0 bash config/psf_pipeline.sh $N   # 03 PSF
+python -W ignore combined.py cascade --samples $R/image --output $R --only $N \
+  --model /data/models/SuprimeCam/combined.pkl --catalog-suffix _classified --summary   # 04 Classify</code></pre>
+    <p>Change one option at a time to see its effect, but remember that the model was trained with the settings
+      above.</p>
+  </div>
+
+  <div class="hsub" id="h-rep-read" data-k="python astropy read catalog analysis">
+    <h3>Reading the catalogs</h3>
+    <pre class="copyable"><code>from astropy.table import Table
+t = Table.read("pipeline/output/SUPA0155974p/SUPA0155974p_cat.fits")
+stars = t[t["object_type"] == "point_source"]
+# the measurements behind a call: one image's cascade catalog
+c = Table.read("pipeline/05_assemble/processed/SUPA0155974p_ccd0/SUPA0155974p_ccd0_cascade.fits")
+print(c.meta["MULOCUS"], c["class_star", "mu_max", "spread_model", "cascade_p_star", "cascade_measured"][:5])</code></pre>
+  </div>
+</section>
+
+<section class="hsec" id="h-columns" data-k="columns catalog fields units">
+  <h2>Catalog columns</h2>
+  <p>The columns of <code>output/&lt;exposure&gt;/&lt;exposure&gt;_cat.fits</code> (and, without
+    <code>image</code>, <code>ccd</code> and <code>object_type</code>, of SE++'s <code>&lt;name&gt;_cat.fits</code>).
+    Fluxes are in the image's units (ADU for Suprime-Cam), positions in pixels of the image.</p>
+  <div class="table-wrap"><table class="ptable cols">
+    <thead><tr><th>Column</th><th>Unit</th><th>Meaning</th></tr></thead>
+    <tbody>
+      <tr class="entry" id="c-image"><td>image, ccd</td><td></td><td>The image (CCD) of the source and its CCD number (DET-ID).</td></tr>
+      <tr class="entry" id="c-source_id"><td>source_id</td><td></td><td>The source's number in its image (restarts on every CCD).</td></tr>
+      <tr class="entry" id="c-detection_id"><td>detection_id</td><td></td><td>The detection it came from: its label in the segmentation map. Sources deblended from one
+        detection share it.</td></tr>
+      <tr class="entry" id="c-pixel_centroid"><td>pixel_centroid_x, _y</td><td>px</td><td>The centroid, in FITS pixels (the first pixel's centre is 1, 1). This page's X, Y.</td></tr>
+      <tr class="entry" id="c-world_centroid"><td>world_centroid_alpha, _delta</td><td>deg</td><td>RA and Dec of the centroid, from the image's WCS. This page's RA, Dec.</td></tr>
+      <tr class="entry" id="c-isophotal"><td>isophotal_flux, _err<br>isophotal_mag, _err</td><td>counts<br>mag</td><td>The flux of the footprint's pixels (above the detection threshold), and its
+        magnitude.</td></tr>
+      <tr class="entry" id="c-auto"><td>auto_flux, _err<br>auto_mag, _err</td><td>counts<br>mag</td><td>Kron (AUTO) photometry: the flux in an ellipse of 2.5 Kron radii. This page's Mag. The
+        errors include the photon noise through the gain.</td></tr>
+      <tr class="entry" id="c-auto_flags"><td>auto_flags</td><td>bits</td><td>The flags of the AUTO photometry (same bits as <a href="#help/h-flags">source_flags</a>).</td></tr>
+      <tr class="entry" id="c-ellipse"><td>ellipse_a, _b<br>ellipse_theta</td><td>px<br>deg</td><td>Semi-major and semi-minor axes from the second moments of the light, and the major axis's
+        angle, counter-clockwise from the +X axis.</td></tr>
+      <tr class="entry" id="c-ellipse_c"><td>ellipse_cxx, _cyy, _cxy</td><td>px⁻²</td><td>The same ellipse as CXX·dx² + CYY·dy² + CXY·dx·dy = 1.</td></tr>
+      <tr class="entry" id="c-area"><td>area</td><td>px</td><td>The isophotal area: pixels of the source above the threshold (the same as
+        n_detected_pixels in these catalogs).</td></tr>
+      <tr class="entry" id="c-elongation"><td>elongation<br>ellipticity</td><td></td><td>a / b, and 1 − b / a.</td></tr>
+      <tr class="entry" id="c-source_flags"><td>source_flags</td><td>bits</td><td>SE++'s flags: see <a href="#help/h-flags">Flags</a>.</td></tr>
+      <tr class="entry" id="c-n_detected_pixels"><td>n_detected_pixels</td><td>px</td><td>The pixels of its footprint.</td></tr>
+      <tr class="entry" id="c-pixel_boundaries"><td>pixel_boundaries_min_x, _min_y, _max_x, _max_y</td><td>px</td><td>The footprint's bounding box, 0-based, both ends included.</td></tr>
+      <tr class="entry" id="c-object_type"><td>object_type</td><td></td><td>point_source (star, unresolved), spread_source (galaxy, extended) or undefined.</td></tr>
+    </tbody>
+  </table></div>
+
+  <div class="hsub" id="h-columns-cascade">
+    <h3>Also in &lt;name&gt;_cascade.fits</h3>
+    <div class="table-wrap"><table class="ptable cols">
+      <thead><tr><th>Column</th><th>Unit</th><th>Meaning</th></tr></thead>
+      <tbody>
+        <tr class="entry" id="c-class_star"><td>class_star</td><td>0–1</td><td>CLASS_STAR (NaN when the footprint has no pixels in the map).</td></tr>
+        <tr class="entry" id="c-mu"><td>mu_max, mu_threshold</td><td>mag/″²</td><td>Peak and threshold surface brightness (99: not positive).</td></tr>
+        <tr class="entry" id="c-mu_class"><td>mu_locus_offset<br>mu_class</td><td>mag<br></td><td>MU_MAX − MAG_AUTO minus the stellar locus; the MU_MAX class (0 point, 1 extended, −1 undefined).</td></tr>
+        <tr class="entry" id="c-spread"><td>spread_model, spreaderr_model</td><td></td><td>SPREAD_MODEL and its error; NaN where the cascade didn't measure it.</td></tr>
+        <tr class="entry" id="c-extended_class"><td>extended_class</td><td></td><td>DES EXTENDED_CLASS (0 high-confidence star … 3 high-confidence galaxy, −1 unmeasured); reference only.</td></tr>
+        <tr class="entry" id="c-cascade"><td>cascade_class<br>cascade_p_star<br>cascade_measured</td><td><br>0–1<br></td><td>The call (0 point, 1 extended, −1 undefined); the model's p(star) (for
+          saturated sources not used); whether SPREAD_MODEL was measured (the full model decided).</td></tr>
+      </tbody>
+    </table></div>
+  </div>
+</section>
+
+<section class="hsec" id="h-page" data-k="status page web interface">
+  <h2>The status page</h2>
+  <p>The page reads the pipeline folder: it shows what a watcher, a batch run or an earlier run did. It only
+    answers on this computer (<code>localhost</code>).</p>
+
+  <div class="hsub" id="h-header">
+    <h3>Header</h3>
+    <dl class="fields">
+      <div class="entry" id="h-header-root"><dt>Pipeline folder</dt><dd>Under the title: the folder being shown
+        (<code>/data</code> in the container).</dd></div>
+      <div class="entry" id="h-header-runner" data-k="watching running stopping idle no connection badge"><dt>Status badge</dt><dd><b>Watching the
+        inbox</b>: <code>pipeline.py watch</code> serves this page and processes new uploads. <b>A run is
+        processing</b>: this page is served alone (<code>pipeline.py web</code>) while a run or watcher works on the
+        folder. <b>Stopping</b>: the watcher is interrupting its steps, which resume on the next start. <b>Not
+        running: nothing is processed</b>: page only, nothing is processed. <b>No connection</b>: the page can't
+        reach the server and shows the last data it got.</dd></div>
+      <div class="entry" id="h-header-updated"><dt>updated … ago</dt><dd>The age of the server's view of the folders (it
+        reads them at most every 2 s).</dd></div>
+      <div class="entry" id="h-header-auto" data-k="refresh interval"><dt>Auto-refresh</dt><dd>On Overview and Steps,
+        reloads every 3 s (not while the browser tab is hidden). The search tabs don't refresh by themselves, so
+        results and forms stay as they are. Search sources still updates its index line.</dd></div>
+      <div class="entry" id="h-header-refresh"><dt>Refresh</dt><dd>Reloads now.</dd></div>
+      <div class="entry" id="h-header-banner"><dt>Red banner</dt><dd>Something failed: the server can't be reached, or
+        saving or loading failed. The message says what.</dd></div>
+    </dl>
+  </div>
+
+  <div class="hsub" id="h-overview" data-k="overview tab">
+    <h3>Overview</h3>
+    <dl class="fields">
+      <div class="entry" id="h-overview-uploads" data-k="pending being processed failed completed kpi"><dt>Uploads</dt><dd>One per
+        file dropped in the inbox (one exposure), by status. <b>Pending</b>: in the inbox, not taken yet.
+        <b>Being processed</b>: taken, with images waiting or running in steps 01–05. <b>Failed</b>: the upload
+        failed in 01 Split, or one of its images is in a <code>failed/</code> folder. <b>Completed</b>: all its
+        images through 05 Assemble. A newer upload of the same name counts instead of the older one.</dd></div>
+      <div class="entry" id="h-overview-images"><dt>… images done / queued / running / failed</dt><dd>Under each count:
+        the images (CCDs) in that state, each counted once, at its latest stage.</dd></div>
+      <div class="entry" id="h-overview-sources"><dt>Completed exposures: … sources classified</dt><dd>The sources of the
+        completed exposures, and how many are point sources and extended (undefined ones aren't listed).</dd></div>
+      <div class="entry" id="h-overview-steps" data-k="step cards bar models installed"><dt>Steps</dt><dd><b>Models
+        installed</b>: the instruments with a model in <code>models/</code>. One card per step with what it counts
+        (uploads in 01, images in 02–05), a bar of the share in each status and the counts. Click a card for that
+        step.</dd></div>
+      <div class="entry" id="h-overview-latest" data-k="last 10 recent"><dt>Last 10 pending / being processed /
+        completed</dt><dd>The most recent uploads in each state, newest first, with where they are (for example
+        <code>02 Detect ×3</code>: three images in that step), how many images are done, sources and point-source
+        share, instrument, band and object. Hover a time for the exact date. Click a name for its details.</dd></div>
+      <div class="entry" id="h-overview-failed"><dt>Failed</dt><dd>Every failed upload: what failed (the upload itself,
+        or <i>k of n</i> images, with how many are still in progress), its first error and when. An exposure waits
+        until its failed file is retried.</dd></div>
+      <div class="entry" id="h-overview-notes"><dt>Notes</dt><dd>Things to fix: no model installed (every upload would
+        fail), a weight map in the inbox without its image.</dd></div>
+    </dl>
+  </div>
+
+  <div class="hsub" id="h-steps" data-k="steps tab per step">
+    <h3>Steps</h3>
+    <dl class="fields">
+      <div class="entry" id="h-steps-pick"><dt>Step buttons</dt><dd>Pick a step. The red number is its failed
+        count. The <span class="help-link" aria-hidden="true">?</span> by the step's title opens its parameters.</dd></div>
+      <div class="entry" id="h-steps-counts"><dt>Counts</dt><dd>The step's subfolders: pending in <code>input/</code> (the
+        inbox for 01), being processed in <code>work/</code>, failed in <code>failed/</code>, completed in
+        <code>processed/</code>. Completed keeps growing: <code>processed/</code> keeps every copy.</dd></div>
+      <div class="entry" id="h-steps-lists"><dt>Last 10 lists</dt><dd>The most recent files of the step per status, with
+        notes (for example <i>waiting for the other images of …: 7/10 ready</i> in 05 Assemble), the error, the
+        upload's size and weight map, CCD, seeing (FWHM) and sources. A running image shows how long it has been
+        running.</dd></div>
+      <div class="entry" id="h-steps-failed" data-k="retry command copy"><dt>Failed table</dt><dd>File, kind (upload or
+        image), error, when, and the <code>pipeline.py retry</code> command for it with a <b>Copy</b> button (see
+        <a href="#help/h-retry">Retry</a>).</dd></div>
+    </dl>
+  </div>
+
+  <div class="hsub" id="h-details" data-k="file details dialog history logs">
+    <h3>File details</h3>
+    <p>Click any file or exposure name.</p>
+    <dl class="fields">
+      <div class="entry" id="h-details-status"><dt>Status, since</dt><dd>Its status in this step, and since when (when it
+        entered the folder or was taken).</dd></div>
+      <div class="entry" id="h-details-actions"><dt>Show its sources, Show its files, Open the failed file</dt><dd>Search
+        sources for this image (from 02 Detect on) or exposure; Search files for the exposure's files; the details
+        of the file that failed.</dd></div>
+      <div class="entry" id="h-details-error"><dt>Error log</dt><dd><code>error.log</code>: the step, time, error and
+        the end of the step's log.</dd></div>
+      <div class="entry" id="h-details-facts" data-k="instrument telescope band object observed exposure time airmass centre size pixel scale zero point weight ccd seeing psf stars sources"><dt>Facts</dt><dd>From the header
+        (01 Split): Instrument (INSTRUME), Telescope (TELESCOP), Band (FILTER01 / FILTER), Object (OBJECT), Observed
+        (UTC) (DATE-OBS), Exposure time, Airmass, Centre (RA, Dec of the image's centre; of an upload, the mean of its
+        CCDs), Size, Pixel scale, Zero point, Weight map, CCD (DET-ID, of how many). From the steps: Seeing (PSF
+        FWHM, 03 PSF), PSF stars, Sources, and Point / extended / undefined (04 Classify).</dd></div>
+      <div class="entry" id="h-details-history"><dt>History</dt><dd>Every step it went through: status, start, seconds and
+        results (for example psf_fwhm_px, psf_stars, the model's path, sources per type).</dd></div>
+      <div class="entry" id="h-details-images"><dt>Images in this upload</dt><dd>01 Split: the images the upload holds,
+        with CCD, instrument, band and object.</dd></div>
+      <div class="entry" id="h-details-logs"><dt>Logs and Files</dt><dd>The last 150 lines of each step's log, and every
+        file in the item folder with its size.</dd></div>
+    </dl>
+  </div>
+
+  <div class="hsub" id="h-files" data-k="search files form filter">
+    <h3>Search files</h3>
+    <dl class="fields">
+      <div class="entry" id="h-files-look" data-k="scope files exposures"><dt>Look for</dt><dd><b>Files in each step</b>:
+        one row per file and step (uploads in 01, images in 02–05). <b>Exposures</b>: one row per upload, with
+        its overall status.</dd></div>
+      <div class="entry" id="h-files-name"><dt>Name contains</dt><dd>Part of the file, exposure or upload name (any
+        case).</dd></div>
+      <div class="entry" id="h-files-stage" data-k="latest stage only"><dt>Stage</dt><dd>Only these steps (none picked:
+        all). <b>Latest stage of each file only</b>: each image once, where it is now (waiting, running or failed),
+        else its furthest <code>processed/</code> copy. Turn it off to also see the copies left in earlier
+        steps.</dd></div>
+      <div class="entry" id="h-files-status"><dt>Status</dt><dd>Pending, Being processed, Failed, Completed (none picked:
+        all).</dd></div>
+      <div class="entry" id="h-files-date" data-k="last change time between"><dt>Date / time</dt><dd>The last change: when
+        the file entered its folder (taken, finished, failed or retried). The last hour, 24 hours, 7 or 30 days, or
+        Between two local times. Saved filters keep relative ranges relative.</dd></div>
+      <div class="entry" id="h-files-fits" data-k="instrument band object observed ccd weight sky position cone ra dec"><dt>FITS data</dt><dd><b>Instrument</b>
+        (INSTRUME) and <b>Band</b> (FILTER01 / FILTER): the values seen so far. <b>Object contains</b> (OBJECT).
+        <b>Observed from / to</b> (DATE-OBS, both days included). <b>CCD</b> (DET-ID): numbers and ranges, like
+        <code>0-3,7</code>. <b>Weight map</b>: with or without. <b>Sky position</b>: RA, Dec and a radius in degrees
+        (RA also as hh:mm:ss, Dec as dd:mm:ss; radius 0.5° if left empty), around the image's centre (an exposure's:
+        the mean of its CCDs).</dd></div>
+      <div class="entry" id="h-files-measurements" data-k="range min max exposure time airmass seeing psf stars sources point zero point pixel scale"><dt>Measurements</dt><dd>Min / max (both
+        included; either may be empty): Exposure time (s), Airmass, Seeing (PSF FWHM, ″; an exposure's: the median
+        of its CCDs), PSF stars (images only), Sources and Point sources (%) (an exposure's: its total), Zero point,
+        Pixel scale. A file without the value is left out when a bound is set.</dd></div>
+      <div class="entry" id="h-files-results" data-k="results table columns sort export csv json"><dt>Results</dt><dd>Up to
+        10,000 rows, newest first, shown 250 at a time (<b>Show … more</b>). Click a column title to sort by it
+        (again: reverse). Columns: File, Stage,
+        Status, Images (an exposure's done / total), Last change, Instrument, Band, Object, Observed (UTC), CCD, Exp.
+        (s), Airmass, FWHM (″), Sources, Point %, Error / note. <b>Export CSV</b> / <b>Export JSON</b>: every row
+        with every field (times in UTC; a value starting with = + − @ gets a ' so a spreadsheet doesn't run it).
+        <b>Save results</b>: see <a href="#help/h-saved">Saved filters and searches</a>.</dd></div>
+    </dl>
+  </div>
+
+  <div class="hsub" id="h-sources" data-k="search sources form filter">
+    <h3>Search sources</h3>
+    <p>Every source of every image that has been through 02 Detect. A source is at the stage of its image: from 02
+      Detect it has SE++'s measurements, from 04 Classify also its classification.</p>
+    <dl class="fields">
+      <div class="entry" id="h-src-file" data-k="exposure images name ccd"><dt>File</dt><dd><b>Exposure</b>: one, or the
+        list given by <i>Show its sources</i> (click × to drop one). <b>Images</b>: set by an image's <i>Show its
+        sources</i>. <b>Name contains</b>: part of the image, exposure or upload name. <b>CCD</b>: like
+        <code>0-3,7</code>.</dd></div>
+      <div class="entry" id="h-src-stage" data-k="catalog classified detected status"><dt>Stage</dt><dd>The step its image
+        is at (02–05), the <b>Status of its image</b>, and the <b>Catalog</b>: Classified (from 04 Classify) or
+        Detected only (images in 02 Detect or 03 PSF, no classification yet).</dd></div>
+      <div class="entry" id="h-src-fits"><dt>FITS data</dt><dd>The catalog's columns, in sections. A blue dot on a
+        section: filters are set in it. Ranges are min / max, both included; a source without the value is left out
+        when a bound is set.</dd></div>
+      <div class="entry" id="h-src-classification" data-k="type object_type spread_model measured p(star) class_star"><dt>Classification</dt><dd><b>Type</b>
+        (object_type): Point source (star), Extended (galaxy), Undefined. <b>SPREAD_MODEL measured by the
+        cascade</b>: Measured (the full model decided) or not. Ranges on <b>p(star)</b> (0–1), <b>CLASS_STAR</b>
+        (0–1) and <b>SPREAD_MODEL</b>. See <a href="#help/h-step-04">04 Classify</a>.</dd></div>
+      <div class="entry" id="h-src-photometry" data-k="magnitude mag error s/n snr isophotal"><dt>Photometry</dt><dd><b>Magnitude
+        (AUTO)</b> (auto_mag), <b>Magnitude error</b>, <b>S/N</b> (auto_flux / auto_flux_err) and <b>Isophotal
+        magnitude</b>.</dd></div>
+      <div class="entry" id="h-src-shape" data-k="ellipticity elongation area semi-major axis"><dt>Shape</dt><dd><b>Ellipticity</b>
+        (1 − b/a), <b>Elongation</b> (a/b), <b>Isophotal area</b> (px) and <b>Semi-major axis</b> (a, px).</dd></div>
+      <div class="entry" id="h-src-flags" data-k="saturated blended edge boundary aperture"><dt>Flags (SE++)</dt><dd><b>Saturated</b>
+        (4), <b>Blended</b> (2), <b>At the image edge</b> (8), and <b>Aperture photometry flagged</b> (any
+        auto_flags bit). For each: Any, Only these, or Exclude. See <a href="#help/h-flags">Flags</a>.</dd></div>
+      <div class="entry" id="h-src-position" data-k="cone ra dec radius x y pixels"><dt>Position</dt><dd><b>On the
+        sky</b>: RA, Dec (degrees, or hh:mm:ss and dd:mm:ss) and a radius in arcsec (5″ if left empty). <b>On the
+        image</b>: X and Y ranges in pixels (the centroid, FITS pixels).</dd></div>
+      <div class="entry" id="h-src-header" data-k="instrument band object observed exposure time airmass seeing"><dt>Its image's header</dt><dd>Instrument,
+        Band, Object contains, Observed from / to, and ranges on Exposure time (s), Airmass and Seeing (″) of the
+        source's image.</dd></div>
+      <div class="entry" id="h-src-date"><dt>Date / time</dt><dd>The last change of its image, as in Search files.</dd></div>
+      <div class="entry" id="h-src-index" data-k="index sources.sqlite reading up to date"><dt>Index line</dt><dd>The
+        sources come from an index the page keeps (<code>pipeline/web/sources.sqlite</code>). It reads a catalog when
+        one appears or changes. The line says how many images and sources it holds, how many are detected only, what
+        it is reading, and any catalog it can't read. Deleting the file only makes it read everything again.</dd></div>
+      <div class="entry" id="h-src-results" data-k="results table columns sort page export view"><dt>Results</dt><dd>The
+        number of matching sources and the share of each type. 200 per page, sorted by the server over all of them:
+        click a column title (again: reverse). Columns: <b>View</b> (its image), Image, ID (source_id), Type, p(star),
+        Mag (AUTO), ± mag, S/N, CLASS_STAR, SPREAD_MODEL (empty: not measured), Ellip., RA (°), Dec (°), Flags (biased,
+        blend, sat, edge, nbr, out, fit, data, err; hover for the full names) and Stage. <b>Export CSV</b>: every
+        matching source in this order, with all its columns and its image's facts.</dd></div>
+    </dl>
+  </div>
+
+  <div class="hsub" id="h-saved" data-k="saved filters searches save results delete open run again">
+    <h3>Saved filters and searches</h3>
+    <dl class="fields">
+      <div class="entry" id="h-saved-filters"><dt>Saved filters</dt><dd>Type a name and press <b>Save filter</b> to keep
+        the form's settings (the same name replaces it). Click a name to fill the form and search. Relative dates
+        stay relative.</dd></div>
+      <div class="entry" id="h-saved-searches"><dt>Saved searches</dt><dd>Name the results and press <b>Save results</b>:
+        the rows are kept as they were (files: up to 10,000; sources: up to 500,000, the first ones in the current
+        order). <b>Open</b> shows them again, with <b>Run it again now</b> for today's results. A saved source
+        search can be paged, sorted and exported as CSV.</dd></div>
+      <div class="entry" id="h-saved-where"><dt>Where they are kept</dt><dd><code>pipeline/web/</code>:
+        <code>filters.json</code>, <code>searches.json</code> and <code>searches/</code> for files;
+        <code>source_filters.json</code>, <code>source_searches.json</code> and <code>source_searches/</code> for
+        sources. Everyone using this page shares them.</dd></div>
+    </dl>
+  </div>
+
+  <div class="hsub" id="h-source" data-k="source details measurements dialog">
+    <h3>Source details</h3>
+    <p>Click a source's image name in the results.</p>
+    <dl class="fields">
+      <div class="entry" id="h-source-classification" data-k="classed by fast full model mu_max class"><dt>Classification</dt><dd>Type; p(star)
+        (not used when saturated); <b>Classed by</b>: MU_MAX (saturated), the full model (with SPREAD_MODEL) or the
+        fast model (no SPREAD_MODEL needed); SPREAD_MODEL ± its error; CLASS_STAR; MU_MAX (mag/″²); and the MU_MAX
+        class. See <a href="#help/h-step-04">04 Classify</a>.</dd></div>
+      <div class="entry" id="h-source-photometry"><dt>Photometry</dt><dd>Magnitude and flux (AUTO) with errors, S/N and the
+        isophotal magnitude.</dd></div>
+      <div class="entry" id="h-source-shape" data-k="position angle ellipticity sexagesimal"><dt>Shape and position</dt><dd>RA, Dec
+        (degrees and sexagesimal), X, Y (FITS pixels), a and b, Position angle (degrees counter-clockwise from +X),
+        Ellipticity / elongation, Isophotal area, Flags and Aperture flags by name.</dd></div>
+      <div class="entry" id="h-source-image"><dt>Its image</dt><dd>The exposure, CCD, instrument, band, object, observation
+        time, exposure time, airmass, seeing and stage of the image the source is in.</dd></div>
+      <div class="entry" id="h-source-actions" data-k="sources within 10 neighbours"><dt>Buttons</dt><dd><b>View its
+        image</b>; <b>Its image file</b> (the file details); <b>Sources within 10″</b> (a sky search around it, all
+        images); <b>All sources of its image</b>.</dd></div>
+    </dl>
+  </div>
+
+  <div class="hsub" id="h-viewer" data-k="view image cutout picture">
+    <h3>The image of a source</h3>
+    <p><b>View</b> makes a picture of the source when clicked, from the files 02 Detect left in its item folder.</p>
+    <dl class="fields">
+      <div class="entry" id="h-viewer-size" data-k="zoom bigger smaller default binned"><dt>Size</dt><dd><b>Default</b>: the
+        square around the source's centre that holds its whole footprint (its bounding box) with a 50% margin, at
+        least 25 px and at most the image's size. <b>−</b> / <b>+</b> make it smaller or bigger by √2 (keys − + 0),
+        from 7 px to the whole CCD. Views wider than 400 px are shown binned (means of b × b pixels).</dd></div>
+      <div class="entry" id="h-viewer-brightness" data-k="stretch asinh linear faint sigma"><dt>Brightness</dt><dd>In units
+        of σ, the sky noise at the source (√ of SE++'s variance map), after subtracting SE++'s background.
+        <b>asinh</b>: from −1.5σ to the source's peak, faint wings and bright core at once. <b>Linear</b>: −1σ to
+        the peak, the shape of the core. <b>Faint</b>: −2σ to +8σ, the noise and how far the source reaches.</dd></div>
+      <div class="entry" id="h-viewer-show" data-k="footprint outline ellipse compass north east overlays"><dt>Show</dt><dd><b>Its footprint</b>
+        (yellow): the pixels SE++ detected and measured it on (the segmentation map). <b>Other sources</b> (blue):
+        the footprints around it. <b>Shape ellipse</b> (pink, dashed): 3a × 3b at its angle. <b>North / East</b>: from
+        the image's WCS.</dd></div>
+      <div class="entry" id="h-viewer-deblended" data-k="blended estimated shared label"><dt>Deblended</dt><dd>Sources split
+        from one detection share its label in the segmentation map. The page splits their pixels by the closest
+        shape ellipse: an estimate, marked as one. Every other footprint is exact.</dd></div>
+      <div class="entry" id="h-viewer-facts" data-k="footprint centre shown background brightest made from"><dt>Facts</dt><dd>Footprint
+        (pixels, in a box of …), Centre (X, Y), Shown (the pixel ranges; hatched: off the image), Background (SE++'s
+        background at the centre), Brightest pixel (or b × b block when binned, in counts above the background and
+        in σ), Made from (the folder and seconds).</dd></div>
+      <div class="entry" id="h-viewer-save"><dt>Save PNG</dt><dd>The picture as shown, with its outlines, at a whole
+        multiple of its pixels (at least 800 px).</dd></div>
+      <div class="entry" id="h-viewer-moved"><dt>Warning: processed again</dt><dd>A saved search keeps sources as they
+        were. If their image was processed again since, the same ID may now be another source, and the page says
+        so.</dd></div>
+    </dl>
+  </div>
+</section>
+
+<section class="hsec" id="h-glossary" data-k="glossary terms definitions">
+  <h2>Glossary</h2>
+  <div class="hsub" id="h-types">
+    <h3>Statuses and types</h3>
+    <dl class="fields">
+      <div class="entry" id="g-statuses" data-k="pending processing failed completed"><dt>Pending, Being processed, Failed,
+        Completed</dt><dd>The folder a file is in: <code>input/</code>, <code>work/</code>, <code>failed/</code>,
+        <code>processed/</code> (see <a href="#help/h-folders">Folders and statuses</a>).</dd></div>
+      <div class="entry" id="g-point" data-k="star unresolved point_source"><dt>point_source</dt><dd>A star, or anything
+        the PSF can't tell from one (unresolved).</dd></div>
+      <div class="entry" id="g-spread" data-k="galaxy extended spread_source"><dt>spread_source</dt><dd>Extended: a galaxy,
+        or anything resolved.</dd></div>
+      <div class="entry" id="g-undefined"><dt>undefined</dt><dd>Saturated sources the MU_MAX class can't call point
+        sources: pieces of bleed trails, off the saturation plateau, or without a usable peak. Every unsaturated
+        source is point_source or spread_source.</dd></div>
+    </dl>
+  </div>
+  <div class="hsub" id="h-flags" data-k="flags bits source_flags">
+    <h3>Flags (SE++)</h3>
+    <div class="table-wrap"><table class="ptable cols">
+      <thead><tr><th>Bit</th><th>Shown as</th><th>Meaning</th></tr></thead>
+      <tbody>
+        <tr class="entry" id="g-flag-1"><td>1</td><td>biased</td><td>BIASED: the object has bad pixels.</td></tr>
+        <tr class="entry" id="g-flag-2"><td>2</td><td>blend</td><td>BLENDED: it was deblended from a detection shared with others.</td></tr>
+        <tr class="entry" id="g-flag-4"><td>4</td><td>sat</td><td>SATURATED: at least one pixel at or above the saturation level.</td></tr>
+        <tr class="entry" id="g-flag-8"><td>8</td><td>edge</td><td>BOUNDARY: truncated by the image's edge.</td></tr>
+        <tr class="entry" id="g-flag-16"><td>16</td><td>nbr</td><td>NEIGHBORS: bright neighbours close enough to bias it.</td></tr>
+        <tr class="entry" id="g-flag-32"><td>32</td><td>out</td><td>OUTSIDE: outside the measurement image.</td></tr>
+        <tr class="entry" id="g-flag-64"><td>64</td><td>fit</td><td>PARTIAL_FIT: some model parameters could not be fitted.</td></tr>
+        <tr class="entry" id="g-flag-128"><td>128</td><td>data</td><td>INSUFFICIENT_DATA: too few good pixels.</td></tr>
+        <tr class="entry" id="g-flag-1024"><td>1024</td><td>err</td><td>ERROR: a measurement failed.</td></tr>
+      </tbody>
+    </table></div>
+  </div>
+  <div class="hsub" id="h-terms">
+    <h3>Terms and units</h3>
+    <dl class="fields">
+      <div class="entry" id="g-footprint" data-k="segmentation"><dt>Footprint</dt><dd>The pixels of a source in SE++'s
+        segmentation map: connected pixels above the 1.5σ threshold.</dd></div>
+      <div class="entry" id="g-sigma" data-k="noise sky"><dt>σ</dt><dd>The sky noise of one pixel (√ of SE++'s variance
+        map).</dd></div>
+      <div class="entry" id="g-psf" data-k="point spread function fwhm seeing"><dt>PSF, FWHM, seeing</dt><dd>The point spread
+        function: the image of a point source. Its full width at half maximum (FWHM), in pixels, comes from PSFEx.
+        Seeing is the FWHM in arcsec.</dd></div>
+      <div class="entry" id="g-locus" data-k="stellar locus"><dt>Stellar locus</dt><dd>Where stars sit in a plot of a size
+        or concentration measure against magnitude: a narrow sequence, since all stars share the PSF's shape.</dd></div>
+      <div class="entry" id="g-units" data-k="counts adu mag arcsec px"><dt>Units</dt><dd><b>counts</b>: the image's pixel
+        units (ADU for Suprime-Cam, nJy for Rubin coadds). <b>mag</b>: magnitudes with the image's zero point.
+        <b>mag/″²</b>: surface brightness. <b>″</b>: arcseconds. <b>px</b>: image pixels.</dd></div>
+      <div class="entry" id="g-sepp" data-k="sourcextractor++ se++"><dt>SE++</dt><dd>SourceXtractor++, the successor of
+        SExtractor, which detects and measures the sources (02 Detect).</dd></div>
+    </dl>
+  </div>
+</section>

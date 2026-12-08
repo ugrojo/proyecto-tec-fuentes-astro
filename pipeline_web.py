@@ -10,14 +10,17 @@ Everything shown is read from the pipeline folder, at most once every SNAPSHOT_S
   - the FITS facts come from item.json (images.py split, under "fits"), the PSF size and the source counts from
     the 03_psf and 04_classify entries of its history.
 Saved filters and saved searches are kept in <root>/web/. The source search (every detected source, with
-its measurements and classification) is pipeline_sources.py; the image of a source, pipeline_cutout.py.
+its measurements and classification) is pipeline_sources.py; the image of a source, pipeline_cutout.py; the Help
+tab's text (every step's parameters, every field of the page), pipeline_help.html; the Walkthrough tab's,
+pipeline_guide.html, with its screenshots in pipeline_guide/ (made by pipeline_guide_shots.sh).
 
 JSON API: GET /api/status; POST /api/search {filter}; GET /api/unit?step=&folder=&name=;
 GET|POST /api/filters, DELETE /api/filters/<id>; GET|POST /api/searches, GET|DELETE /api/searches/<id>;
 sources: GET /api/sources/index; POST /api/sources/search {filter, sort, desc, page};
 GET /api/sources/export?filter=<JSON>|search=<id> (CSV); GET|POST /api/sources/filters,
 DELETE /api/sources/filters/<id>; GET|POST /api/sources/searches, GET|DELETE /api/sources/searches/<id>;
-GET /api/sources/cutout?image=&source=&size=&stretch= (one source's image, pipeline_cutout.py).
+GET /api/sources/cutout?image=&source=&size=&stretch= (one source's image, pipeline_cutout.py);
+GET /api/help ({html}: pipeline_help.html); GET /api/guide ({html}: pipeline_guide.html), GET /guide/<name>.webp.
 """
 import fcntl
 import json
@@ -39,6 +42,10 @@ from urllib.parse import parse_qs, urlsplit
 from pipeline import KINDS, STEPS, upload_kind, write_new
 
 PAGE = Path(__file__).with_name("pipeline_web.html")
+HELP = Path(__file__).with_name("pipeline_help.html")
+GUIDE = Path(__file__).with_name("pipeline_guide.html")
+SHOTS = Path(__file__).with_name("pipeline_guide")  # the guide's screenshots
+SHOT_NAME = re.compile(r"[a-z0-9][a-z0-9-]*\.webp")
 SNAPSHOT_SECONDS = 2
 STATUS = {"input": "pending", "work": "processing", "failed": "failed", "processed": "completed"}
 STATUSES = ("pending", "processing", "failed", "completed")
@@ -637,7 +644,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Referrer-Policy", "no-referrer")
         if content_type.startswith("text/html"):
             self.send_header("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; "
-                             "style-src 'unsafe-inline'; connect-src 'self'; img-src data:; frame-ancestors 'none'")
+                             "style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'")
         self.end_headers()
         self.wfile.write(data)
 
@@ -699,9 +706,16 @@ class Handler(BaseHTTPRequestHandler):
                 return self.stream(*status.sources.export(query))
             if method == "GET" and path in ("/", "/index.html"):
                 return self.send(200, PAGE.read_bytes(), "text/html; charset=utf-8")
+            if method == "GET" and path.startswith("/guide/"):
+                name = path.removeprefix("/guide/")
+                if not SHOT_NAME.fullmatch(name) or not (SHOTS / name).is_file():
+                    raise NotFound("no such screenshot")
+                return self.send(200, (SHOTS / name).read_bytes(), "image/webp")
             sources, source_filters = status.sources, "source_filters.json"
             routes = {
                 ("GET", "/api/status"): status.status,
+                ("GET", "/api/help"): lambda: {"html": HELP.read_text()},
+                ("GET", "/api/guide"): lambda: {"html": GUIDE.read_text()},
                 ("GET", "/api/unit"): lambda: status.unit(query),
                 ("POST", "/api/search"): lambda: status.search(self.body()),
                 ("GET", "/api/filters"): status.filters,

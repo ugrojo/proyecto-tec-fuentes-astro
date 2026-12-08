@@ -1,0 +1,294 @@
+<!-- The Walkthrough tab of the status page (pipeline_web.html loads it from /api/guide). Plain HTML, no scripts.
+     Each section.gstep is one step. Each figure.shot is a screenshot, pipeline_guide/<data-shot>.webp, made by
+     ./pipeline_guide_shots.sh: it draws a numbered marker on the element of every li[data-target] of the
+     ol.callouts that follows the figure, in order (numbered from the ol's start). data-target is a CSS selector
+     of the page, optionally followed by "| text" to keep only the elements containing that text. Change a step
+     or a callout here, then run the script again: it also updates each img's width and height. -->
+
+<section class="gintro" id="g-intro">
+  <h2>Walkthrough guide</h2>
+  <p>This guide follows one exposure through the page, from the moment you drop it in the inbox to its catalog
+    and the image of each of its sources. Each step shows a screenshot of the page with numbered markers, explains
+    what each number points at, and has a button that opens that part of the page so you can try it. Click a
+    screenshot to see it full size.</p>
+  <p>The screenshots show a Subaru Suprime-Cam exposure, <code>SUPA0155974p</code> (10 CCDs), and a damaged
+    file dropped in the inbox to show what a failure looks like. For what a field means or how a step works, the
+    <a href="#help">Help</a> tab has every detail; the <span class="help-link" aria-hidden="true">?</span> next to
+    a field opens its entry.</p>
+</section>
+
+<section class="gstep" id="g-add">
+  <h2>Add an exposure</h2>
+  <p>The pipeline takes its work from the folder <code>pipeline/inbox/</code>. Copy an exposure there (a mosaic
+    <code>&lt;name&gt;.fits.fz</code>, or one image <code>&lt;name&gt;.fits</code>) and, if it has one, its weight
+    map <code>&lt;name&gt;.weight.fits.fz</code>, before or together with the image:</p>
+  <pre class="copyable"><code>cp SUPA0155974p.fits.fz SUPA0155974p.weight.fits.fz pipeline/inbox/</code></pre>
+  <p>The watcher takes a file once it hasn't changed for 5 seconds, so a copy in progress is never taken half
+    written. Names may only use letters, digits and <code>. _ + -</code>.</p>
+  <p>The watcher and this page run together, in the <code>stargal-pipeline</code> container. If the page doesn't
+    open, start it again and open <a href="http://localhost:8023/">http://localhost:8023/</a>:</p>
+  <pre class="copyable"><code>docker start stargal-pipeline</code></pre>
+  <p>Without Docker, <code>./pipeline.py watch</code> does the same.</p>
+</section>
+
+<section class="gstep" id="g-overview">
+  <h2>Follow it on the Overview</h2>
+  <p>The Overview is the first tab: where every upload is and how many files each step has. It refreshes itself
+    every 3 seconds, so you can leave it open while an exposure goes through.</p>
+  <figure class="shot" data-shot="overview">
+    <img src="/guide/overview.webp" width="1280" height="822" alt="The Overview tab: the header, the tabs, the upload counts, the five steps, the latest files and the failed uploads" loading="lazy">
+  </figure>
+  <ol class="callouts">
+    <li data-target=".tabs"><b>The tabs.</b> Overview, Steps, the two searches, this walkthrough and Help. Each
+      has its own address (<code>#steps</code>, <code>#sources</code>…), so the browser's Back button and
+      bookmarks work.</li>
+    <li data-target="#runner, #fresh"><b>The watcher.</b> <i>Watching the inbox</i> means new files are taken;
+      <i>Not running</i> means they wait in the inbox until it starts again. Next to it: when the page last read the folders.</li>
+    <li data-target=".live .switch, #refresh"><b>Auto-refresh and Refresh.</b> Untick Auto-refresh to freeze the
+      page while you read it; Refresh reads the folders again now.</li>
+    <li data-target="#tab-overview .kpis"><b>Uploads by status.</b> One upload is one exposure: pending (in the
+      inbox), being processed, failed, or completed (its catalog is in <code>output/</code>). Below each number,
+      the same for its images (one per CCD).</li>
+    <li data-target="#tab-overview .flow"><b>The five steps</b>, with how many files each has waiting, running,
+      failed and done. Click one to open it in the Steps tab.</li>
+    <li data-target="#tab-overview .grid3"><b>The latest uploads</b> of each status. Click a name to open its
+      details: its images, its catalog and buttons to its files and sources.</li>
+    <li data-target="#tab-overview > .card | an exposure waits"><b>Failed uploads</b>, with what failed and the
+      error. An exposure waits until its failed file is retried (see <a href="#guide/g-failed">When a file
+      fails</a>).</li>
+  </ol>
+  <p class="try"><a class="btn small" href="#overview">Open the Overview</a>
+    <a href="#help/h-overview">The Overview in Help</a></p>
+</section>
+
+<section class="gstep" id="g-steps">
+  <h2>Look inside a step</h2>
+  <p>An exposure goes through five steps: <b>01 Split</b> cuts it into one image per CCD, <b>02 Detect</b> finds
+    the sources (SourceXtractor++), <b>03 PSF</b> models the point spread function, <b>04 Classify</b> classes
+    every source as a star or a galaxy and <b>05 Assemble</b> joins the CCDs into the exposure's catalog. The
+    Steps tab shows one of them.</p>
+  <figure class="shot" data-shot="steps">
+    <img src="/guide/steps.webp" width="1280" height="1000" alt="The Steps tab on 04 Classify: the step picker, the step's description, its counts and its latest files" loading="lazy">
+  </figure>
+  <ol class="callouts">
+    <li data-target="#tab-steps > .seg"><b>Pick a step.</b> A red number on a step: it has failed files.</li>
+    <li data-target="#tab-steps .section-head"><b>What the step does.</b> Its
+      <span class="help-link" aria-hidden="true">?</span> opens the step in Help, with every parameter it uses
+      and why.</li>
+    <li data-target="#tab-steps .kpis"><b>Its files by status</b>, and the folder each status is: waiting in
+      <code>input/</code>, running in <code>work/</code>, failed in <code>failed/</code>, done in
+      <code>processed/</code>.</li>
+    <li data-target="#tab-steps .grid3 > .card:nth-child(3)"><b>The latest files</b> of each status, with what
+      the step measured (here the seeing and the number of sources). Click one to open it.</li>
+  </ol>
+  <p class="try"><a class="btn small" href="#steps/04_classify">Open 04 Classify</a>
+    <a href="#help/h-flow">How a FITS file is processed</a></p>
+</section>
+
+<section class="gstep" id="g-file">
+  <h2>Open a file</h2>
+  <p>Any file name on the page opens its details: here one CCD of the exposure, after 04 Classify.</p>
+  <figure class="shot" data-shot="file">
+    <img src="/guide/file.webp" width="952" height="934" alt="The details of an image: its status, its header facts and measurements, the history of its steps and its logs" loading="lazy">
+  </figure>
+  <ol class="callouts">
+    <li data-target="#detail .dlg-head"><b>The file</b> and where it is: step, folder and name.</li>
+    <li data-target="#detail .dlg-body > div:first-child"><b>Its status</b> and since when.</li>
+    <li data-target="#detail .dlg-body > .actions"><b>Show its sources</b> opens the Search sources tab with
+      this image's sources.</li>
+    <li data-target="#detail .dlg-body > .facts"><b>Its facts</b>: from the FITS header (instrument, band, object,
+      date, exposure time, airmass…) and from the steps (seeing, PSF stars, sources and how many of each type).</li>
+    <li data-target="#detail .dlg-body > .table-wrap"><b>Its history</b>: when each step ran, how long it took and
+      what it found.</li>
+    <li data-target="#detail .dlg-body > details"><b>Its logs and files</b>: the output of each step's programs,
+      to see exactly what ran. Click one to open it.</li>
+  </ol>
+  <p class="try"><a class="btn small" href="#steps/04_classify">Open 04 Classify</a>
+    <a href="#help/h-details">The details in Help</a></p>
+</section>
+
+<section class="gstep" id="g-failed">
+  <h2>When a file fails</h2>
+  <p>A file that fails moves to its step's <code>failed/</code> folder with an <code>error.log</code>, and the
+    page shows it in red: on the Overview, on its step (a red number) and in its details. Here a damaged file was
+    dropped in the inbox, and 01 Split couldn't read it.</p>
+  <figure class="shot" data-shot="failed">
+    <img src="/guide/failed.webp" width="952" height="667" alt="The details of a failed upload: its status, the retry command, its error log and its history" loading="lazy">
+  </figure>
+  <ol class="callouts">
+    <li data-target="#detail .dlg-body > div:first-child"><b>Failed</b>, and since when.</li>
+    <li data-target="#detail .dlg-body > p.cmd"><b>The command that retries it</b>, with a Copy button. It puts
+      the file back in the step's <code>input/</code> once you have fixed the cause.</li>
+    <li data-target="#detail .dlg-body > pre.error"><b>Its error log</b>: what went wrong, usually on its
+      last lines.</li>
+    <li data-target="#detail .dlg-body > details"><b>The step's whole log</b>, and the files the upload
+      left.</li>
+  </ol>
+  <p>Run the retry command where the pipeline runs. With Docker, give it to the image, with the same folder:</p>
+  <pre class="copyable"><code>docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/pipeline:/data" stargal-pipeline retry 01_split &lt;name&gt;</code></pre>
+  <p>Without a name, <code>retry 01_split</code> retries every failed file of the step. A file that can't be
+    fixed can simply be deleted from <code>failed/</code>.</p>
+  <p class="try"><a class="btn small" href="#steps/01_split">Open 01 Split</a>
+    <a href="#help/h-retry">Retrying in Help</a></p>
+</section>
+
+<section class="gstep" id="g-search">
+  <h2>Search files</h2>
+  <p>The Search files tab finds files by their stage, status, dates, FITS header and measurements. Here: the
+    first five CCDs (CCD <code>0-4</code>).</p>
+  <figure class="shot" data-shot="search">
+    <img src="/guide/search.webp" width="1280" height="1040" alt="The Search files tab: the filters on the left, the results on the right" loading="lazy">
+  </figure>
+  <ol class="callouts">
+    <li data-target="#filter-form fieldset:nth-of-type(1)"><b>Look for</b> one row per file and step, or one row
+      per exposure.</li>
+    <li data-target="#filter-form fieldset:nth-of-type(2)"><b>Stage.</b> By default only the latest stage of each
+      file: untick <i>Latest stage of each file only</i> to also see the copies the earlier steps kept.</li>
+    <li data-target="#filter-form fieldset:nth-of-type(3)"><b>Status</b>: pending, being processed, failed or
+      completed. Click a chip to choose it, again to drop it.</li>
+    <li data-target="#filter-form input[placeholder='0-3,7']"><b>FITS data</b>: values from the image headers
+      (here CCD numbers, as a list or ranges). Further down, the measurements: seeing, sources, point sources…
+      Press Enter, or Search at the bottom of the form.</li>
+    <li data-target="#results .card-head"><b>The results</b>: how many, Export (CSV or JSON), and Save results
+      to keep them under a name.</li>
+    <li data-target="#results tbody"><b>The files found.</b> Click a name to open the file, a column's title to
+      sort by it (again to reverse).</li>
+  </ol>
+  <p class="try"><a class="btn small" href="#search">Open Search files</a>
+    <a href="#help/h-files">Search files in Help</a></p>
+</section>
+
+<section class="gstep" id="g-save">
+  <h2>Save filters and results</h2>
+  <p>A filter you use often can be saved under a name, and so can a search's results. Both are kept by the page
+    (in <code>pipeline/web/</code>), for everyone who opens it.</p>
+  <figure class="shot" data-shot="saved-filter">
+    <img src="/guide/saved-filter.webp" width="344" height="232" alt="The Saved filters card, with one saved filter" loading="lazy">
+  </figure>
+  <ol class="callouts">
+    <li data-target="#saved-filters form"><b>Save the filter</b> of the form under a name (an existing name is
+      replaced).</li>
+    <li data-target="#saved-filters .list li:first-child"><b>A saved filter</b>: click its name to fill the
+      form with it and search, or delete it. <i>Last 24 hours</i> and the like stay relative to now.</li>
+  </ol>
+  <figure class="shot" data-shot="saved-search">
+    <img src="/guide/saved-search.webp" width="920" height="157" alt="The Saved searches card, with one saved search" loading="lazy">
+  </figure>
+  <ol class="callouts" start="3">
+    <li data-target="#saved-searches tbody tr:first-child td:first-child"><b>A saved search</b> keeps its
+      results as they were when saved, even after the files move on. Click it to see them again, and
+      <i>Run it again now</i> for today's.</li>
+    <li data-target="#saved-searches tbody tr:first-child td:last-child"><b>Export</b> the saved results, open
+      them, or delete them.</li>
+  </ol>
+  <p class="try"><a class="btn small" href="#search">Open Search files</a>
+    <a href="#help/h-saved">Saved filters and searches in Help</a></p>
+</section>
+
+<section class="gstep" id="g-sources">
+  <h2>Search sources</h2>
+  <p>Search sources finds sources across every catalog: by file, stage, any catalog column (type, magnitude,
+    shape, flags, position…) and the header of its image. Here: the point sources (stars) between magnitude 20
+    and 22. Click a column's title to sort by it; the results come 200 per page.</p>
+  <figure class="shot" data-shot="sources">
+    <img src="/guide/sources.webp" width="1280" height="900" alt="The Search sources tab: the filters on the left, the sources on the right" loading="lazy">
+  </figure>
+  <ol class="callouts">
+    <li data-target="#src-form fieldset:nth-of-type(1)"><b>File</b>: an exposure, part of a name, CCD numbers.</li>
+    <li data-target="#src-form fieldset:nth-of-type(2)"><b>Stage</b> of its image. A source has its SourceXtractor++
+      measurements from 02 Detect, and its type from 04 Classify.</li>
+    <li data-target="#src-form details.sec[open]"><b>FITS data</b>, in groups: open one to set it. A dot on a group:
+      it has filters set. Here the type and the magnitude range.</li>
+    <li data-target="#src-results .types"><b>How many</b> of each type the search found.</li>
+    <li data-target="#src-results tbody tr:first-child"><b>A source</b> per row: <i>View</i> shows its image,
+      its image's name opens all its measurements.</li>
+    <li data-target="#src-results .card-head .actions"><b>Export CSV</b> of every source found (not only this
+      page), or save the results.</li>
+  </ol>
+  <p class="try"><a class="btn small" href="#sources">Open Search sources</a>
+    <a href="#help/h-sources">Search sources in Help</a></p>
+</section>
+
+<section class="gstep" id="g-source">
+  <h2>Look at a source</h2>
+  <p>A source's details have every measurement of the catalog, in groups.</p>
+  <figure class="shot" data-shot="source">
+    <img src="/guide/source.webp" width="952" height="803" alt="The details of a source: its type, classification, photometry, shape and position, and its image" loading="lazy">
+  </figure>
+  <ol class="callouts">
+    <li data-target="#detail .dlg-body > div:first-child"><b>Its type</b> (point source, extended, undefined) and
+      the status of its image.</li>
+    <li data-target="#detail h3:has(a[href='#help/h-source-classification']), #detail h3:has(a[href='#help/h-source-classification']) + .facts">
+      <b>Classification</b>: p(star), which model classed it, CLASS_STAR, SPREAD_MODEL and MU_MAX.</li>
+    <li data-target="#detail h3:has(a[href='#help/h-source-photometry']), #detail h3:has(a[href='#help/h-source-photometry']) + .facts">
+      <b>Photometry</b>: magnitudes and fluxes with their errors, and S/N.</li>
+    <li data-target="#detail h3:has(a[href='#help/h-source-shape']), #detail h3:has(a[href='#help/h-source-shape']) + .facts">
+      <b>Shape and position</b>: on the sky and on the image, its ellipse and its flags.</li>
+    <li data-target="#detail h3:has(a[href='#help/h-source-image']), #detail h3:has(a[href='#help/h-source-image']) + .facts">
+      <b>Its image</b>: the exposure and CCD it is on, and their header.</li>
+    <li data-target="#detail .dlg-body > .actions"><b>Next</b>: its image, its image's file, the sources around
+      it, or every source of its image.</li>
+  </ol>
+  <p class="try"><a class="btn small" href="#sources">Open Search sources</a>
+    <a href="#help/h-source">A source's details in Help</a></p>
+</section>
+
+<section class="gstep" id="g-viewer">
+  <h2>See its image</h2>
+  <p>View (in the results or a source's details) makes the image of the source from its CCD and the maps
+    SourceXtractor++ wrote: the pixels around it, and the outline of the pixels it was measured on.</p>
+  <figure class="shot" data-shot="viewer">
+    <img src="/guide/viewer.webp" width="1152" height="896" alt="The image viewer: the image of the source with its outline, and the size, brightness and overlay options" loading="lazy">
+  </figure>
+  <ol class="callouts">
+    <li data-target="#v-stage"><b>The source</b>, with its footprint (the pixels it was detected and measured on)
+      and those of its neighbours, and North / East.</li>
+    <li data-target="#v-side > div:nth-child(1)"><b>Size</b>: by default its whole footprint with a margin;
+      − and + show less or more around it (keys − + 0).</li>
+    <li data-target="#v-side > div:nth-child(2)"><b>Brightness</b>: asinh shows the faint wings and the bright core
+      at once, Linear the shape of its core, and Faint the noise and how far the source reaches.</li>
+    <li data-target="#v-side > .show"><b>Show</b> or hide the outlines, its shape ellipse and the compass.</li>
+    <li data-target="#v-side > .facts"><b>What is shown</b>: its footprint, centre, background and peak.</li>
+    <li data-target="#v-side > .actions"><b>Save PNG</b> of what is shown, or go back to all its measurements.</li>
+  </ol>
+  <p class="try"><a class="btn small" href="#sources">Open Search sources</a>
+    <a href="#help/h-viewer">The image viewer in Help</a></p>
+</section>
+
+<section class="gstep" id="g-results">
+  <h2>Get the catalog</h2>
+  <p>When all its CCDs are through 05 Assemble, an exposure is completed and its catalog is in
+    <code>pipeline/output/&lt;exposure&gt;/</code>: <code>&lt;exposure&gt;_cat.fits</code>, every source of every
+    CCD with its type, and <code>run.json</code>, what produced it. Click the exposure on the Overview (or in
+    Search files, looking for Exposures) to see it.</p>
+  <figure class="shot" data-shot="exposure">
+    <img src="/guide/exposure.webp" width="952" height="425" alt="The details of a completed exposure: its images, its catalog file and its header" loading="lazy">
+  </figure>
+  <ol class="callouts">
+    <li data-target="#detail .dlg-body > div:first-child"><b>Completed</b>: all its images are done.</li>
+    <li data-target="#detail .dlg-body > p | Catalog"><b>Its catalog</b>, under <code>pipeline/</code>.</li>
+    <li data-target="#detail .dlg-body > .facts"><b>Its facts</b>, from its header and its images.</li>
+    <li data-target="#detail .dlg-body > .actions"><b>Its files</b> in every step, or <b>its sources</b> (to
+      filter them and export a CSV).</li>
+  </ol>
+  <p>The columns of the catalog, and how to read it with Python, are in Help.</p>
+  <p class="try"><a class="btn small" href="#overview">Open the Overview</a>
+    <a href="#help/h-columns">Catalog columns in Help</a></p>
+</section>
+
+<section class="gstep" id="g-help">
+  <h2>Find answers in Help</h2>
+  <p>Help describes every field of the page and every step of the pipeline: what it runs, with which parameters
+    and why, and how to reproduce a result. Press <kbd>?</kbd> on any tab to search it.</p>
+  <figure class="shot" data-shot="help">
+    <img src="/guide/help.webp" width="1280" height="800" alt="The Help tab, searching for threshold" loading="lazy">
+  </figure>
+  <ol class="callouts">
+    <li data-target="#help-q"><b>Search</b> a field, an option or a parameter. Keys: <kbd>/</kbd> to come back
+      to the box, <kbd>↑</kbd> <kbd>↓</kbd> and <kbd>Enter</kbd> to open a result.</li>
+    <li data-target="#help-hits li:first-child"><b>The best match</b>, with where it is and the words found.</li>
+    <li data-target="#help-doc"><b>The help itself</b>: diagrams of the pipeline, the parameters of every step,
+      the catalog columns and every field of the page.</li>
+  </ol>
+  <p class="try"><a class="btn small" href="#help">Open Help</a></p>
+</section>

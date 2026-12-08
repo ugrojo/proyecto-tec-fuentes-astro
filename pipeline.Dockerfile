@@ -21,9 +21,11 @@ RUN micromamba install -y -n base -c astrorama -c conda-forge sourcextractor=1.1
 ARG MAMBA_DOCKERFILE_ACTIVATE=1
 WORKDIR /app
 # Only what classification needs (no training or CNN code).
-COPY pipeline.py pipeline_web.py pipeline_web.html pipeline_sources.py pipeline_cutout.py images.py spread_model.py \
-     class_star.py mu_max.py combined.py assemble.py run_sourcextractor.sh ./
+COPY pipeline.py pipeline_web.py pipeline_web.html pipeline_help.html pipeline_guide.html pipeline_sources.py \
+     pipeline_cutout.py images.py spread_model.py class_star.py mu_max.py combined.py assemble.py \
+     run_sourcextractor.sh ./
 COPY config/ config/
+COPY pipeline_guide/ pipeline_guide/
 RUN sourcextractor++ --help > /dev/null && source-extractor -v && psfex -v \
     && python -c "import pipeline, pipeline_web, pipeline_sources, pipeline_cutout, combined, assemble, sklearn"
 ARG GIT_COMMIT=unknown

@@ -13,6 +13,7 @@
   --pending: #64748b; --processing: #2563eb; --failed: #d12f2f; --completed: #15803d;
   --shadow: 0 1px 2px rgba(16, 24, 40, .06), 0 1px 3px rgba(16, 24, 40, .05);
   --point: #b45309; --extended: #7c3aed;
+  --callout: #e8590c;  /* the numbered markers of the Walkthrough's screenshots (pipeline_guide_shots.mjs) */
   --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
   --radius: 10px;
 }
@@ -277,13 +278,151 @@ dialog.wide { width: min(1120px, calc(100vw - 32px)); }
 }
 .link.view { color: var(--accent); font-family: inherit; font-weight: 500; }
 
+/* help: the ? next to a field, and the Help tab (its text is pipeline_help.html) */
+.help-link {
+  display: inline-grid; place-items: center; width: 17px; height: 17px; margin-left: 7px; border-radius: 50%;
+  border: 1px solid var(--line-2); color: var(--muted); background: var(--panel); text-decoration: none;
+  font: 600 11px/1 system-ui, sans-serif; letter-spacing: 0; text-transform: none; vertical-align: 1px; flex: none;
+}
+a.help-link:hover { color: var(--accent); border-color: var(--accent); }
+.tabs a[data-tab=guide] { margin-left: auto; }
+kbd {
+  font-family: var(--mono); font-size: 11.5px; padding: 0 5px; border: 1px solid var(--line-2); border-bottom-width: 2px;
+  border-radius: 5px; background: var(--panel-2);
+}
+mark { background: color-mix(in srgb, #f5c400 42%, transparent); color: inherit; border-radius: 2px; }
+.help { display: grid; grid-template-columns: 290px minmax(0, 1fr); gap: 20px; align-items: start; }
+.help-side {
+  position: sticky; top: 12px; max-height: calc(100vh - 24px); display: flex; flex-direction: column; gap: 12px;
+  min-height: 0;
+}
+.help-find { padding: 12px; display: flex; flex-direction: column; min-height: 0; flex: 0 1 auto; }
+.help-find .hint { margin: 6px 2px 0; }
+#help-hits { overflow: auto; min-height: 0; margin: 4px -4px 0; }
+#help-count:empty { display: none; }
+.help-hits { list-style: none; margin: 0; padding: 0; }
+.help-hits button {
+  display: block; width: 100%; text-align: left; border: 0; background: none; padding: 7px 8px; border-radius: 7px;
+  cursor: pointer;
+}
+.help-hits button:hover, .help-hits button[aria-selected=true] { background: var(--panel-2); }
+.help-hits button[aria-selected=true] { outline: 1px solid var(--line-2); }
+.help-hits .hit-title { display: block; font-weight: 600; }
+.help-hits .crumb { display: block; font-size: 12px; color: var(--faint); }
+.help-hits .snip { display: block; font-size: 12.5px; color: var(--muted); overflow-wrap: anywhere; }
+.help-toc { flex: 1 1 auto; min-height: 0; overflow: auto; }
+.help-toc ol { list-style: none; margin: 0; padding: 0; }
+.help-toc > ol { margin: 0 6px 8px; }
+.help-toc a {
+  display: block; padding: 4px 8px; border-radius: 6px; color: var(--text); text-decoration: none; font-size: 13px;
+}
+.help-toc ol ol a { padding-left: 20px; color: var(--muted); font-size: 12.5px; }
+.help-toc a:hover { background: var(--panel-2); color: var(--text); }
+.help-doc { padding: 6px 28px 36px; }
+.help-doc h2 { font-size: 19px; margin: 34px 0 10px; padding-top: 24px; border-top: 1px solid var(--line); }
+.help-doc > .hsec:first-child h2 { border-top: 0; margin-top: 10px; padding-top: 8px; }
+.help-doc h3 { font-size: 15.5px; margin: 26px 0 8px; }
+.help-doc p { margin: 8px 0; max-width: 84ch; }
+.help-doc code {
+  font-size: 12px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 5px; padding: 0 4px;
+  overflow-wrap: anywhere;
+}
+.help-doc pre code { background: none; border: 0; padding: 0; font-size: 12px; }
+.help-doc pre { max-height: none; margin: 10px 0; }
+.codebox { position: relative; }
+.codebox .btn { position: absolute; top: 6px; right: 6px; }
+.codebox pre { padding-right: 70px; }
+.help-doc .table-wrap { margin: 10px 0; border: 1px solid var(--line); border-radius: 8px; }
+.ptable th, .ptable td { padding: 7px 10px; }
+.ptable thead th { position: static; }
+.ptable tbody tr:first-child td { border-top: 0; }
+.ptable td:first-child { font-family: var(--mono); font-size: 12px; white-space: nowrap; }
+.ptable td.val { font-family: var(--mono); font-size: 12px; min-width: 190px; max-width: 360px; }
+.ptable.cols td:first-child { white-space: normal; min-width: 150px; }
+.ptable td:last-child { min-width: 260px; }
+.help-doc dl.fields { margin: 10px 0; display: grid; gap: 2px; }
+.help-doc dl.fields > div {
+  display: grid; grid-template-columns: minmax(130px, 210px) minmax(0, 1fr); gap: 4px 18px; padding: 7px 10px;
+  border-radius: 8px;
+}
+.help-doc dl.fields > div:nth-child(odd) { background: var(--panel-2); }
+.help-doc dt { font-weight: 600; }
+.help-doc dd { margin: 0; max-width: 84ch; }
+.hsec, .hsub, .entry { scroll-margin-top: 12px; }
+.flash { animation: flash 2.4s ease-out; }
+@keyframes flash { 0%, 35% { background: color-mix(in srgb, var(--accent) 24%, transparent); } 100% { background: transparent; } }
+@media (prefers-reduced-motion: reduce) { .flash { animation: none; outline: 2px solid var(--accent); } }
+.diagram { margin: 14px 0 18px; }
+.dg-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--panel-2); padding: 10px; }
+.dg { display: block; width: 100%; min-width: 820px; height: auto; }
+.dg text { fill: var(--text); font: 12.5px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+.dg text.ttl { font-size: 14px; font-weight: 650; }
+.dg text.sub { fill: var(--muted); font-size: 12px; }
+.dg text.m { font-family: var(--mono); font-size: 11.5px; }
+.dg text.ttl.m { font-size: 13px; }
+.dg text.out { fill: var(--accent); }
+.dg .box { fill: var(--panel); stroke: var(--line-2); stroke-width: 1.2; }
+.dg .step { fill: color-mix(in srgb, var(--accent) 9%, var(--panel)); stroke: var(--accent); stroke-width: 1.4; }
+.dg .io { stroke-dasharray: 5 4; }
+.dg .bad { stroke: var(--failed); }
+.dg .out { stroke: var(--completed); stroke-width: 1.4; }
+.dg .edge { fill: none; stroke: var(--muted); stroke-width: 1.4; }
+.dg .edge.data { stroke-dasharray: 5 4; stroke: var(--faint); }
+.dg .arrowhead { fill: var(--muted); }
+.dg a { cursor: pointer; }
+.dg a:hover .box, .dg a:focus .box { stroke-width: 2.4; }
+.dg a:focus { outline: none; }
+.dg a:focus-visible .box { stroke: var(--accent); stroke-width: 3; }
+figcaption { font-size: 12.5px; color: var(--muted); margin-top: 6px; }
+
+/* the Walkthrough tab (its text is pipeline_guide.html, its screenshots pipeline_guide/) */
+.help-doc h2 .eyebrow {
+  display: block; margin-bottom: 4px; font-size: 11.5px; font-weight: 650; letter-spacing: .06em;
+  text-transform: uppercase; color: var(--callout);
+}
+.gintro h2 { font-size: 22px; }
+.help-doc > .gintro:first-child h2 { border-top: 0; margin-top: 10px; padding-top: 8px; }
+.gstep, .gintro { scroll-margin-top: 12px; }
+figure.shot { margin: 14px 0 10px; }
+figure.shot .zoom {
+  display: inline-block; max-width: 100%; padding: 0; border: 1px solid var(--line-2); border-radius: 10px;
+  overflow: hidden; background: var(--panel-2); cursor: zoom-in; vertical-align: top; box-shadow: var(--shadow);
+}
+figure.shot .zoom:hover, figure.shot .zoom:focus-visible { border-color: var(--accent); }
+figure.shot img { display: block; max-width: 100%; height: auto; }
+ol.callouts { list-style: none; margin: 8px 0 14px; padding: 0; display: grid; gap: 7px; max-width: 88ch; }
+ol.callouts li { position: relative; padding-left: 34px; min-height: 24px; }
+ol.callouts li::before {
+  content: attr(data-n); position: absolute; left: 0; top: -1px; width: 24px; height: 24px; border-radius: 50%;
+  background: var(--callout); color: #fff; font: 700 12.5px/24px system-ui, sans-serif; text-align: center;
+}
+p.try { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-top: 16px; }
+.gnav {
+  display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 22px; padding-top: 12px;
+  border-top: 1px dashed var(--line-2); font-size: 13px;
+}
+.gnav a { text-decoration: none; }
+.gnav a:hover { text-decoration: underline; }
+.gnav .next { margin-left: auto; font-weight: 600; }
+.help-toc .n {
+  display: inline-grid; place-items: center; min-width: 20px; height: 20px; margin-right: 8px; border-radius: 50%;
+  background: var(--panel-2); border: 1px solid var(--line-2); font-size: 11px; font-weight: 650; color: var(--muted);
+}
+.help-toc a.on { background: var(--panel-2); font-weight: 600; }
+.help-toc a.on .n { background: var(--callout); border-color: var(--callout); color: #fff; }
+.zoomed { overflow: auto; margin: 0 -18px; padding: 0 18px; }
+.zoomed img { display: block; max-width: none; height: auto; border: 1px solid var(--line); border-radius: 8px; }
+
 @media (max-width: 1100px) {
   .flow { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
   .arrow { display: none; }
 }
 @media (max-width: 980px) {
-  .search, .viewer { grid-template-columns: minmax(0, 1fr); }
+  .search, .viewer, .help { grid-template-columns: minmax(0, 1fr); }
   .grid3 { grid-template-columns: minmax(0, 1fr); }
+  .help-side { position: static; max-height: none; }
+  #help-hits { max-height: 60vh; }
+  .help-toc { max-height: 50vh; }
 }
 @media (max-width: 720px) {
   .top, .tabs { padding-left: 16px; padding-right: 16px; }
@@ -292,6 +431,21 @@ dialog.wide { width: min(1120px, calc(100vw - 32px)); }
   .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .kpi .value { font-size: 24px; }
   .inline-save input { width: 130px; }
+  .help-doc { padding: 4px 16px 28px; }
+  .help-doc dl.fields > div { grid-template-columns: minmax(0, 1fr); }
+  /* parameter tables: a row is a block, option / value / why one under the other */
+  .ptable thead { display: none; }
+  .ptable, .ptable tbody, .ptable tr, .ptable td { display: block; }
+  .ptable tr + tr { border-top: 1px solid var(--line); }
+  .ptable tr { padding: 8px 12px; }
+  .ptable td, .ptable td:first-child, .ptable td.val, .ptable td:last-child, .ptable.cols td:first-child {
+    padding: 2px 0; border: 0; min-width: 0; max-width: none; white-space: normal; overflow-wrap: anywhere;
+  }
+  .ptable td:first-child { font-weight: 650; }
+  .ptable td.val, .ptable.cols td:nth-child(2) { color: var(--accent); }
+  .ptable td:empty { display: none; }
+  .tabs { overflow-x: auto; }
+  .tabs a { white-space: nowrap; }
 }
 </style>
 </head>
@@ -313,6 +467,8 @@ dialog.wide { width: min(1120px, calc(100vw - 32px)); }
   <a href="#steps" data-tab="steps">Steps</a>
   <a href="#search" data-tab="search">Search files</a>
   <a href="#sources" data-tab="sources">Search sources</a>
+  <a href="#guide" data-tab="guide" title="The page step by step, with screenshots">Walkthrough</a>
+  <a href="#help" data-tab="help" title="How the pipeline works and what every field means (?)">Help</a>
 </nav>
 <div class="banner" id="banner" role="alert" hidden></div>
 <main>
@@ -340,6 +496,31 @@ dialog.wide { width: min(1120px, calc(100vw - 32px)); }
         <div class="card" id="src-results"></div>
         <div class="card" id="src-saved-searches"></div>
       </div>
+    </div>
+  </section>
+  <section class="tab" id="tab-guide" hidden>
+    <div class="help">
+      <aside class="help-side">
+        <details class="card help-toc" id="guide-toc" open><summary>Steps</summary><ol id="guide-toc-list"></ol></details>
+      </aside>
+      <article class="card help-doc" id="guide-doc"><p class="empty">Loading the guide…</p></article>
+    </div>
+  </section>
+  <section class="tab" id="tab-help" hidden>
+    <div class="help">
+      <aside class="help-side">
+        <div class="card help-find" role="search">
+          <input type="search" id="help-q" placeholder="Search the help" aria-label="Search the help"
+                 autocomplete="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-expanded="false"
+                 aria-controls="help-hits">
+          <p class="hint">A field, option or parameter: <i>threshold</i>, <i>PSF_SIZE</i>, <i>saturated</i>… Keys:
+            <kbd>/</kbd> here, <kbd>?</kbd> on any tab, <kbd>↑</kbd> <kbd>↓</kbd> <kbd>Enter</kbd>.</p>
+          <p class="hint" id="help-count" role="status"></p>
+          <div id="help-hits"></div>
+        </div>
+        <details class="card help-toc" id="help-toc" open><summary>Contents</summary><ol id="help-toc-list"></ol></details>
+      </aside>
+      <article class="card help-doc" id="help-doc"><p class="empty">Loading the help…</p></article>
     </div>
   </section>
 </main>
@@ -441,6 +622,9 @@ const time = t => h("time", {datetime: new Date(t * 1000).toISOString(), title: 
 const chip = status => h("span", {class: `chip s-${status}`}, LABEL[status] || status);
 const stepTitle = step => TITLES[step] || step;
 const stepName = step => step ? `${step.slice(0, 2)} ${stepTitle(step)}` : "—";
+/** The ? next to a field: opens its entry in the Help tab (pipeline_help.html). */
+const helpLink = (id, what) => h("a", {class: "help-link", href: `#help/${id}`, title: `Help: ${what}`,
+                                        "aria-label": `Help: ${what}`}, "?");
 function localInput(t) {  // epoch -> value of a datetime-local input, in local time
   if (t == null) return "";
   const d = new Date(t * 1000);
@@ -621,11 +805,11 @@ function renderOverview() {
   const notes = [...st.notes];
   if (!st.models.length) notes.unshift("No model in models/: every upload fails in 01_split until the training process installs one (models/<instrument>/combined.pkl).");
   put($("#tab-overview"), 
-    h("div", {class: "section-head"}, h("h2", {}, "Uploads"),
+    h("div", {class: "section-head"}, h("h2", {}, "Uploads", helpLink("h-overview-uploads", "Uploads")),
       h("p", {class: "muted"}, "One per file dropped in the inbox (one exposure). Images: one per CCD, in the steps' queues.")),
     kpis(o.counts, s => `${plural(o.images[s], "image")} ${s === "completed" ? "done" : s === "pending" ? "queued" : s === "processing" ? "running" : "failed"}`),
     sources,
-    h("div", {class: "section-head"}, h("h2", {}, "Steps"),
+    h("div", {class: "section-head"}, h("h2", {}, "Steps", helpLink("h-flow", "How a FITS file is processed")),
       h("p", {class: "muted"}, `Models installed: ${st.models.join(", ") || "none"}.`), legend()),
     flow(st.steps),
     h("div", {class: "grid3"}, ["pending", "processing", "completed"].map(s =>
@@ -646,8 +830,9 @@ function renderSteps() {
         "aria-selected": String(s.step === step.step), onclick: () => go(`steps/${s.step}`)},
       `${s.step.slice(0, 2)} ${s.title}`,
       s.counts.failed ? h("span", {class: "dot", title: `${s.counts.failed} failed`}, s.counts.failed) : null))),
-    h("div", {class: "section-head"}, h("h2", {}, `${step.step} · ${step.title}`),
-      h("p", {class: "muted"}, `${step.description}. Counts ${step.unit}.`)),
+    h("div", {class: "section-head"}, h("h2", {}, `${step.step} · ${step.title}`,
+        helpLink(`h-step-${step.step.slice(0, 2)}`, `${step.step} ${step.title}: what it runs, with which parameters`)),
+      h("p", {class: "muted"}, `${step.description}. Counts ${step.unit}.`, helpLink("h-steps", "the Steps tab"))),
     kpis(step.counts, where),
     h("div", {class: "grid3"}, ["pending", "processing", "completed"].map(s =>
       listCard(`Last ${RECENT} ${LABEL[s].toLowerCase()}`, step.recent[s], s, recordMeta))),
@@ -797,21 +982,22 @@ function renderForm() {
       if (bounds[0] == null && bounds[1] == null) delete f.ranges[key]; else f.ranges[key] = bounds;
     }});
   put($("#filter-form"), 
-    h("fieldset", {}, h("legend", {}, "Look for"),
+    h("fieldset", {}, h("legend", {}, "Look for", helpLink("h-files-look", "Look for")),
       h("div", {class: "seg"}, [["images", "Files in each step"], ["exposures", "Exposures"]].map(([v, label]) =>
         h("button", {type: "button", class: f.scope === v ? "on" : null, onclick: () => { f.scope = v; renderForm(); }}, label))),
       h("p", {class: "hint"}, f.scope === "images"
         ? "One row per file and step: uploads in 01, images (CCDs) in 02 to 05."
         : "One row per upload, with its overall status."),
       field("Name contains", text(f.text, v => f.text = v, "exposure, image or upload name"))),
-    h("fieldset", {}, h("legend", {}, "Stage"),
+    h("fieldset", {}, h("legend", {}, "Stage", helpLink("h-files-stage", "Stage")),
       chips(STEPS.map(s => [s, stepName(s)]), f.stages),
       f.scope === "images" ? h("label", {class: "check"},
         h("input", {type: "checkbox", checked: f.latest_only, onchange: e => f.latest_only = e.target.checked}),
         h("span", {}, "Latest stage of each file only",
           h("span", {class: "hint", style: {display: "block"}}, "Off: also the processed/ copies left in earlier steps."))) : null),
-    h("fieldset", {}, h("legend", {}, "Status"), chips(STATUSES.map(s => [s, LABEL[s]]), f.statuses)),
-    h("fieldset", {}, h("legend", {}, "Date / time"),
+    h("fieldset", {}, h("legend", {}, "Status", helpLink("h-files-status", "Status")),
+      chips(STATUSES.map(s => [s, LABEL[s]]), f.statuses)),
+    h("fieldset", {}, h("legend", {}, "Date / time", helpLink("h-files-date", "Date / time")),
       field("Last change (claimed, finished, failed…)",
         h("select", {value: within, onchange: e => {
           const v = e.target.value;
@@ -825,7 +1011,7 @@ function renderForm() {
           onchange: e => f.updated_from = e.target.value ? Date.parse(e.target.value) / 1000 : null})),
         field("To", h("input", {type: "datetime-local", value: localInput(f.updated_to),
           onchange: e => f.updated_to = e.target.value ? Date.parse(e.target.value) / 1000 : null}))) : null),
-    h("fieldset", {}, h("legend", {}, "FITS data"),
+    h("fieldset", {}, h("legend", {}, "FITS data", helpLink("h-files-fits", "FITS data")),
       group("Instrument (INSTRUME)", chips(facet("instrument"), f.instrument)),
       group("Band (FILTER01 / FILTER)", chips(facet("band"), f.band)),
       field("Object contains (OBJECT)", text(f.object, v => f.object = v, "e.g. RXJ1053")),
@@ -840,7 +1026,7 @@ function renderForm() {
         h("div", {class: "row"},
           text(S.cone.ra, v => S.cone.ra = v, "RA"), text(S.cone.dec, v => S.cone.dec = v, "Dec"),
           text(S.cone.radius, v => S.cone.radius = v, "0.5°")))),
-    h("fieldset", {}, h("legend", {}, "Measurements"),
+    h("fieldset", {}, h("legend", {}, "Measurements", helpLink("h-files-measurements", "Measurements")),
       h("div", {class: "ranges"}, RANGES.map(([key, label, unit]) => [
         h("span", {class: "lbl"}, unit ? `${label} (${unit})` : label), rangeInput(key, 0), rangeInput(key, 1)]))),
     h("div", {class: "actions"},
@@ -945,7 +1131,7 @@ function renderResults() {
   const box = $("#results");
   const res = S.result;
   if (!res) {
-    put(box, h("div", {class: "card-head"}, h("h3", {}, "Results")),
+    put(box, h("div", {class: "card-head"}, h("h3", {}, "Results", helpLink("h-files-results", "Results"))),
       h("div", {class: "empty"}, "Set a filter and press Search."));
     return;
   }
@@ -956,7 +1142,8 @@ function renderResults() {
   const cols = LAYOUT[scope];
   put(box,
     h("div", {class: "card-head"},
-      h("h3", {}, "Results", h("span", {class: "count"}, `${plural(res.total, unit)}${res.truncated ? `, first ${int(res.rows.length)} shown` : ""}`)),
+      h("h3", {}, "Results", h("span", {class: "count"}, `${plural(res.total, unit)}${res.truncated ? `, first ${int(res.rows.length)} shown` : ""}`),
+        helpLink("h-files-results", "Results")),
       h("div", {class: "actions", style: {marginTop: 0, flexWrap: "wrap"}},
         h("button", {class: "btn small", type: "button", onclick: () => exportCsv(res)}, "Export CSV"),
         h("button", {class: "btn small", type: "button", onclick: () => exportJson(res)}, "Export JSON"),
@@ -1039,7 +1226,8 @@ function describe(f) {
 function renderSaved() {
   const nameInput = h("input", {type: "text", placeholder: "name this filter", "aria-label": "Name for the filter"});
   put($("#saved-filters"), 
-    h("div", {class: "card-head"}, h("h3", {}, "Saved filters", h("span", {class: "count"}, int(S.filters.length)))),
+    h("div", {class: "card-head"}, h("h3", {}, "Saved filters", h("span", {class: "count"}, int(S.filters.length)),
+      helpLink("h-saved", "Saved filters and searches"))),
     S.filters.length ? h("ul", {class: "list"}, S.filters.map(f => h("li", {},
       h("div", {class: "main"}, h("button", {class: "link", type: "button", title: "Use this filter and search",
                                             onclick: () => { useFilter(f.filter); runSearch(); }}, f.name),
@@ -1057,7 +1245,8 @@ function renderSaved() {
     }}, nameInput, h("button", {class: "btn small primary", type: "submit"}, "Save filter")),
       h("p", {class: "hint"}, "Saving under an existing name replaces that filter.")));
   put($("#saved-searches"), 
-    h("div", {class: "card-head"}, h("h3", {}, "Saved searches", h("span", {class: "count"}, int(S.searches.length))),
+    h("div", {class: "card-head"}, h("h3", {}, "Saved searches", h("span", {class: "count"}, int(S.searches.length)),
+      helpLink("h-saved", "Saved filters and searches")),
       h("span", {class: "muted small"}, "results kept as they were when saved")),
     S.searches.length ? h("div", {class: "table-wrap"}, h("table", {},
       h("thead", {}, h("tr", {}, ["Name", "Rows", "Saved", ""].map((t, i) => h("th", {class: i === 1 ? "num" : null}, t)))),
@@ -1162,8 +1351,11 @@ function rangeGrid(defs, ranges) {
 function section(id, title, active, ...content) {
   const open = SRC.open[id] ?? active;
   return h("details", {class: "sec", open, ontoggle: e => { SRC.open[id] = e.currentTarget.open; }},
-    h("summary", {}, title, active ? h("span", {class: "on-dot", title: "filters set here"}) : null), content);
+    h("summary", {}, title, active ? h("span", {class: "on-dot", title: "filters set here"}) : null,
+      SECTION_HELP[id] ? helpLink(SECTION_HELP[id], title) : null), content);
 }
+const SECTION_HELP = {cls: "h-src-classification", phot: "h-src-photometry", shape: "h-src-shape", flags: "h-src-flags",
+                      pos: "h-src-position", hdr: "h-src-header"};
 
 function removable(values, rerender) {
   return h("div", {class: "chips"}, values.map(v => h("button", {type: "button", "aria-pressed": "true",
@@ -1177,20 +1369,20 @@ function renderSourceForm() {
     : f.updated_from != null || f.updated_to != null || SRC.customDates ? "custom" : "";
   const exposures = ix.exposures || [];
   put($("#src-form"),
-    h("fieldset", {}, h("legend", {}, "File"),
+    h("fieldset", {}, h("legend", {}, "File", helpLink("h-src-file", "File")),
       f.exposures.length > 1 ? group("Exposures", removable(f.exposures, renderSourceForm))
         : field("Exposure", choose(f.exposures[0] || "", [["", "Any"], ...[...new Set([...exposures, ...f.exposures])].map(x => [x, x])],
                                    v => { f.exposures = v ? [v] : []; })),
       f.images.length ? group("Images", removable(f.images, renderSourceForm)) : null,
       field("Name contains (image, exposure or upload)", text(f.text, v => f.text = v, "e.g. ccd3")),
       field("CCD (DET-ID)", text(f.ccd, v => f.ccd = v.trim(), "0-3,7"))),
-    h("fieldset", {}, h("legend", {}, "Stage"),
+    h("fieldset", {}, h("legend", {}, "Stage", helpLink("h-src-stage", "Stage")),
       chips(STEPS.slice(1).map(s => [s, stepName(s)]), f.stages),
       group("Status of its image", chips(STATUSES.map(s => [s, LABEL[s]]), f.statuses)),
       field("Catalog", choose(f.catalog, [["any", "Any"], ["classified", "Classified (from 04 Classify)"],
                                           ["detected", "Detected only (02 Detect, 03 PSF)"]], v => f.catalog = v)),
       h("p", {class: "hint"}, "A source is at the stage of its image. From 02 Detect it has the SE++ measurements; from 04 Classify also CLASS_STAR, SPREAD_MODEL, p(star) and its type.")),
-    h("fieldset", {}, h("legend", {}, "FITS data"),
+    h("fieldset", {}, h("legend", {}, "FITS data", helpLink("h-src-fits", "FITS data")),
       section("cls", "Classification", f.object_types.length > 0 || f.measured !== "any" || has(SRC_RANGES.classification),
         group("Type (object_type)", chips(Object.entries(TYPES), f.object_types)),
         field("SPREAD_MODEL measured by the cascade", choose(f.measured, [["any", "Any"], ["yes", "Measured"],
@@ -1216,7 +1408,7 @@ function renderSourceForm() {
           field("Observed from", h("input", {type: "date", value: f.observed_from, onchange: e => f.observed_from = e.target.value})),
           field("to (DATE-OBS)", h("input", {type: "date", value: f.observed_to, onchange: e => f.observed_to = e.target.value}))),
         rangeGrid(SRC_RANGES.header, f.ranges))),
-    h("fieldset", {}, h("legend", {}, "Date / time"),
+    h("fieldset", {}, h("legend", {}, "Date / time", helpLink("h-src-date", "Date / time")),
       field("Last change of its image (claimed, finished, failed…)",
         h("select", {value: within, onchange: e => {
           const v = e.target.value;
@@ -1347,7 +1539,7 @@ function renderSourceResults() {
   const box = $("#src-results"), res = SRC.result;
   const index = h("div", {class: "index-line", id: "src-index"}, indexLine());
   if (!res) {
-    put(box, h("div", {class: "card-head"}, h("h3", {}, "Sources")), index,
+    put(box, h("div", {class: "card-head"}, h("h3", {}, "Sources", helpLink("h-src-results", "Sources (results)"))), index,
       h("div", {class: "empty"}, SRC.busy ? "Searching…" : "Set a filter and press Search."));
     return;
   }
@@ -1359,7 +1551,8 @@ function renderSourceResults() {
   const first = res.page * res.size;
   put(box,
     h("div", {class: "card-head"},
-      h("h3", {}, "Sources", h("span", {class: "count"}, SRC.busy ? "searching…" : int(res.total))),
+      h("h3", {}, "Sources", h("span", {class: "count"}, SRC.busy ? "searching…" : int(res.total)),
+        helpLink("h-src-results", "Sources (results)")),
       h("div", {class: "actions", style: {marginTop: 0, flexWrap: "wrap"}},
         h("a", {class: "btn small", href: exportUrl, download: ""}, "Export CSV"),
         h("form", {class: "inline-save", onsubmit: e => { e.preventDefault(); saveSourceSearch(nameInput.value, res); }},
@@ -1400,7 +1593,7 @@ function openSource(r) {
   dialog(`${r.image} #${r.source_id}`, `source in ${r.step}/${r.folder}/${r.image}${SRC.opened ? " (as saved)" : ""}`,
     h("div", {}, typeChip(r.object_type), " ", chip(r.status), " ",
       h("span", {class: "muted"}, r.catalog === "detected" ? "not classified yet: its image hasn't been through 04 Classify" : "")),
-    h("h3", {class: "sub"}, "Classification"),
+    h("h3", {class: "sub"}, "Classification", helpLink("h-source-classification", "Classification of a source")),
     facts([["Type", TYPES[r.object_type] || (r.catalog === "detected" ? "not classified yet" : r.object_type)],
            ["p(star)", r.p_star != null ? fixed(r.p_star, 4) + (saturated ? " (not used: saturated)" : "") : null],
            ["Classed by", r.object_type == null ? null : saturated ? "MU_MAX (saturated)"
@@ -1409,12 +1602,12 @@ function openSource(r) {
            ["CLASS_STAR", r.class_star != null ? fixed(r.class_star, 3) : null],
            ["MU_MAX", r.mu_max != null ? `${fixed(r.mu_max, 2)} mag/″²` : null],
            ["MU_MAX class", r.mu_class == null ? null : {0: "point", 1: "extended", "-1": "undefined"}[r.mu_class] ?? r.mu_class]]),
-    h("h3", {class: "sub"}, "Photometry"),
+    h("h3", {class: "sub"}, "Photometry", helpLink("h-source-photometry", "Photometry of a source")),
     facts([["Magnitude (AUTO)", r.mag != null ? `${fixed(r.mag, 3)} ± ${fixed(r.mag_err, 3)}` : null],
            ["Flux (AUTO)", r.flux != null ? `${fixed(r.flux, 1)} ± ${fixed(r.flux_err, 1)} counts` : null],
            ["S/N", r.snr != null ? fixed(r.snr, 1) : null],
            ["Isophotal magnitude", r.iso_mag != null ? fixed(r.iso_mag, 3) : null]]),
-    h("h3", {class: "sub"}, "Shape and position"),
+    h("h3", {class: "sub"}, "Shape and position", helpLink("h-source-shape", "Shape and position of a source")),
     facts([["RA, Dec", r.ra != null ? `${fixed(r.ra, 6)}°, ${fixed(r.dec, 6)}°` : null],
            ["RA, Dec (sexagesimal)", r.ra != null ? `${sexagesimal(r.ra, true)} ${sexagesimal(r.dec, false)}` : null],
            ["X, Y", r.x != null ? `${fixed(r.x, 2)}, ${fixed(r.y, 2)} px` : null],
@@ -1424,7 +1617,7 @@ function openSource(r) {
            ["Isophotal area", r.area != null ? `${int(r.area)} px` : null],
            ["Flags", r.flags != null ? (flags.join(", ") || "none") : null],
            ["Aperture flags", r.auto_flags != null ? (aperture.join(", ") || "none") : null]]),
-    h("h3", {class: "sub"}, "Its image"),
+    h("h3", {class: "sub"}, "Its image", helpLink("h-source-image", "Its image")),
     facts([["Exposure", r.exposure], ["CCD", r.ccd], ["Instrument", r.instrument], ["Band", r.band], ["Object", r.object],
            ["Observed (UTC)", r.date_obs], ["Exposure time", r.exptime != null ? `${r.exptime} s` : null],
            ["Airmass", r.airmass != null ? fixed(r.airmass, 3) : null],
@@ -1556,7 +1749,7 @@ function renderCutoutSide() {
   const box = d?.bbox ? `${d.bbox[1] - d.bbox[0] + 1} × ${d.bbox[3] - d.bbox[2] + 1} px` : null;
   put(side,
     h("div", {},
-      h("h3", {class: "sub", style: {marginTop: 0}}, "Size"),
+      h("h3", {class: "sub", style: {marginTop: 0}}, "Size", helpLink("h-viewer-size", "Size of the view")),
       h("div", {class: "zoom"},
         h("button", {class: "btn", type: "button", id: "v-smaller", title: "Smaller: less around it (−)",
                      disabled: !d || d.size <= d.min_size, onclick: () => zoomCutout(-1)}, "−"),
@@ -1569,14 +1762,14 @@ function renderCutoutSide() {
       h("p", {class: "hint"}, "The default holds its whole footprint with a margin. Each step is ×√2; "
         + "keys − + 0 do the same." + (d?.bin > 1 ? ` Shown binned ${d.bin} × ${d.bin} (${d.n} px across).` : ""))),
     h("div", {},
-      h("h3", {class: "sub", style: {marginTop: 0}}, "Brightness"),
+      h("h3", {class: "sub", style: {marginTop: 0}}, "Brightness", helpLink("h-viewer-brightness", "Brightness scales")),
       h("div", {class: "seg", role: "group", "aria-label": "Brightness scale"}, STRETCHES.map(([key, label]) =>
         h("button", {type: "button", id: `v-st-${key}`, class: VIEW.stretch === key ? "on" : null,
                      "aria-pressed": VIEW.stretch === key ? "true" : "false",
                      onclick: () => { if (VIEW.stretch !== key) { VIEW.stretch = key; loadCutout(); } }}, label))),
       h("p", {class: "hint"}, stretch[2], d ? ` σ: the sky noise at the source (${fixed(d.sigma, 1)} counts per pixel).` : "")),
     h("div", {class: "show"},
-      h("h3", {class: "sub", style: {marginTop: 0}}, "Show"),
+      h("h3", {class: "sub", style: {marginTop: 0}}, "Show", helpLink("h-viewer-show", "What the view can show")),
       SHOW.map(([key, label, about, dashed]) => h("label", {class: "check", title: about},
         h("input", {type: "checkbox", id: `v-show-${key}`, checked: VIEW.show[key],
                     disabled: !d || (key === "compass" && !d.north) || ((key === "footprint" || key === "others") && !d.maps.includes("seg")),
@@ -1687,7 +1880,8 @@ function describeSource(f) {
 function renderSourceSaved() {
   const nameInput = h("input", {type: "text", placeholder: "name this filter", "aria-label": "Name for the source filter"});
   put($("#src-saved-filters"),
-    h("div", {class: "card-head"}, h("h3", {}, "Saved source filters", h("span", {class: "count"}, int(SRC.filters.length)))),
+    h("div", {class: "card-head"}, h("h3", {}, "Saved source filters", h("span", {class: "count"}, int(SRC.filters.length)),
+      helpLink("h-saved", "Saved filters and searches"))),
     SRC.filters.length ? h("ul", {class: "list"}, SRC.filters.map(f => h("li", {},
       h("div", {class: "main"}, h("button", {class: "link", type: "button", title: "Use this filter and search",
                                             onclick: () => { useSourceFilter(f.filter); runSourceSearch(); }}, f.name),
@@ -1703,7 +1897,8 @@ function renderSourceSaved() {
     }}, nameInput, h("button", {class: "btn small primary", type: "submit"}, "Save filter")),
       h("p", {class: "hint"}, "Saving under an existing name replaces that filter.")));
   put($("#src-saved-searches"),
-    h("div", {class: "card-head"}, h("h3", {}, "Saved source searches", h("span", {class: "count"}, int(SRC.searches.length))),
+    h("div", {class: "card-head"}, h("h3", {}, "Saved source searches", h("span", {class: "count"}, int(SRC.searches.length)),
+      helpLink("h-saved", "Saved filters and searches")),
       h("span", {class: "muted small"}, "sources kept as they were when saved")),
     SRC.searches.length ? h("div", {class: "table-wrap"}, h("table", {},
       h("thead", {}, h("tr", {}, ["Name", "Sources", "Saved", ""].map((t, i) => h("th", {class: i === 1 ? "num" : null}, t)))),
@@ -1757,20 +1952,348 @@ async function removeSourceSaved(kind, item) {
   loadSourceSaved();
 }
 
+// --- help --------------------------------------------------------------------------------------------------
+// The Help tab's text is pipeline_help.html (GET /api/help), loaded the first time the tab opens. Its search
+// indexes every element with an id and class hsec (section), hsub (subsection) or entry (field, option, parameter).
+const HELP = {loading: null, ready: false, entries: [], hits: [], at: -1, y: 0, focus: false};
+/** Lower case, with _ and dashes as spaces, one character for one: a match's position is the same in the text. */
+const fold = s => s.toLowerCase().replace(/[_\-‐–—]/g, " ");
+const squash = s => (s || "").replace(/\s+/g, " ").trim();
+/** The text of an element, with its line breaks as commas (an option per line: --weight-image<br>--weight-type). */
+function textOf(el) {
+  if (!el) return "";
+  const c = el.cloneNode(true);
+  for (const br of c.querySelectorAll("br")) br.replaceWith(", ");
+  return squash(c.textContent).replace(/ ?, ?(, )+/g, ", ");
+}
+
+/** Puts the HTML of pipeline_help.html or pipeline_guide.html in el: a Copy button on its commands, its links
+ *  to other sites in a new tab. */
+function putText(el, html) {
+  put(el, ...new DOMParser().parseFromString(html, "text/html").body.childNodes);
+  for (const pre of el.querySelectorAll("pre.copyable")) {
+    const box = h("div", {class: "codebox"});
+    pre.replaceWith(box);
+    box.append(pre, h("button", {class: "btn small", type: "button", title: "Copy to the clipboard",
+                                 onclick: e => copy(pre.textContent.trim(), e.currentTarget)}, "Copy"));
+  }
+  for (const a of el.querySelectorAll('a[href^="http"]')) { a.target = "_blank"; a.rel = "noopener noreferrer"; }
+}
+
+function loadHelp() {
+  HELP.loading ??= (async () => {
+    const {html} = await api("/api/help");
+    const doc = $("#help-doc");
+    putText(doc, html);
+    indexHelp();
+    renderHelpToc();
+    HELP.ready = true;
+    if ($("#help-q").value.trim()) renderHelpHits();
+  })().catch(err => { HELP.loading = null; throw err; });
+  return HELP.loading;
+}
+
+function indexHelp() {
+  HELP.entries = [...$("#help-doc").querySelectorAll(".hsec[id], .hsub[id], .entry[id]")].map(el => {
+    const entry = el.classList.contains("entry"), row = el.tagName === "TR";
+    const head = entry ? el.querySelector("dt, td") : el.querySelector(el.classList.contains("hsec") ? "h2" : "h3");
+    const crumbs = [];
+    for (let p = el.parentElement?.closest(".hsec, .hsub"); p; p = p.parentElement?.closest(".hsec, .hsub"))
+      crumbs.unshift(squash(p.querySelector("h2, h3")?.textContent));
+    const body = row ? [...el.cells].slice(1).map(textOf).filter(Boolean).join(" · ")
+      : textOf(entry ? el.querySelector("dd") : el.querySelector("p"));
+    const title = squash(el.dataset.title) || textOf(head) || el.id;
+    return {id: el.id, entry, title, crumb: crumbs.join(" › "), body,
+            ftitle: fold(title), fbody: fold(body), fkeys: fold(el.dataset.k || "")};
+  });
+}
+
+/** w without an ending, so saturated also finds saturation and saturate; w itself when that leaves under 5 letters. */
+function stemOf(w) {
+  const stem = w.replace(/(ed|ing|ion|es|s)$/, "");
+  return stem.length >= 5 ? stem : w;
+}
+
+/** 2: w starts a word of text, 1: w is inside a word, 0: w isn't there. */
+function wordAt(text, w) {
+  let found = 0;
+  for (let i = text.indexOf(w); i >= 0; i = text.indexOf(w, i + 1)) {
+    if (i === 0 || !/[\p{L}\p{N}]/u.test(text[i - 1])) return 2;
+    found = 1;
+  }
+  return found;
+}
+
+/** The entries with every word, best first: in the title beats in the search words beats in the text. */
+function searchHelp(all) {
+  const phrase = all.join(" "), words = [...new Set(all)], hits = [];
+  HELP.entries.forEach((e, order) => {
+    let score = 0;
+    const rate = w => {
+      const t = wordAt(e.ftitle, w), k = wordAt(e.fkeys, w), b = wordAt(e.fbody, w);
+      return t ? (t === 2 ? 12 : 8) : k ? (k === 2 ? 5 : 3) : b ? (b === 2 ? 2 : 1) : 0;
+    };
+    for (const w of words) {
+      const stem = stemOf(w);
+      const s = Math.max(rate(w), stem !== w ? 0.75 * rate(stem) : 0);
+      if (!s) return;
+      score += s;
+    }
+    if (e.ftitle === phrase) score += 15;
+    else if (all.length > 1 && e.ftitle.includes(phrase)) score += 10;
+    else if (all.length > 1 && (e.fkeys.includes(phrase) || e.fbody.includes(phrase))) score += 6;
+    hits.push({e, score: score + (e.entry ? 1 : 0), order});
+  });
+  // Equal scores: the shorter title (the closer match), then the order of the help.
+  return hits.sort((a, b) => b.score - a.score || a.e.title.length - b.e.title.length || a.order - b.order)
+    .slice(0, 40).map(x => x.e);
+}
+
+/** text with the words highlighted. */
+function marked(text, words) {
+  const f = fold(text);
+  if (f.length !== text.length) return [text];
+  const ranges = [];
+  for (const w of words) for (let i = f.indexOf(w); i >= 0; i = f.indexOf(w, i + w.length)) ranges.push([i, i + w.length]);
+  ranges.sort((a, b) => a[0] - b[0] || b[1] - a[1]);
+  const out = [];
+  let at = 0;
+  for (const [a, b] of ranges) {
+    if (b <= at) continue;
+    const from = Math.max(a, at);
+    out.push(text.slice(at, from), h("mark", {}, text.slice(from, b)));
+    at = b;
+  }
+  out.push(text.slice(at));
+  return out.filter(x => x !== "");
+}
+
+/** About 160 characters of an entry's text, around the first of the words in it. */
+function snippet(e, words) {
+  const at = Math.min(...words.map(w => e.fbody.indexOf(w)).filter(i => i >= 0));
+  let from = Number.isFinite(at) ? Math.max(0, at - 50) : 0;
+  if (from > 0) from = e.body.indexOf(" ", from) + 1 || from;
+  const to = Math.min(e.body.length, from + 160);
+  return [from > 0 ? "…" : "", marked(e.body.slice(from, to), words), to < e.body.length ? "…" : ""];
+}
+
+function renderHelpHits() {
+  const input = $("#help-q"), q = input.value.trim();
+  const words = fold(q).split(/\s+/).filter(Boolean);
+  $("#help-toc").hidden = words.length > 0;
+  HELP.hits = words.length ? searchHelp(words) : [];
+  const shown = [...words, ...words.map(stemOf)];
+  HELP.at = HELP.hits.length ? 0 : -1;
+  input.setAttribute("aria-expanded", HELP.hits.length ? "true" : "false");
+  input.removeAttribute("aria-activedescendant");
+  $("#help-count").textContent = !words.length ? "" : !HELP.ready ? "Loading the help…"
+    : HELP.hits.length === 40 ? "The best 40 matches" : HELP.hits.length ? `${HELP.hits.length} ${HELP.hits.length === 1 ? "match" : "matches"}`
+    : `Nothing found for “${q}”: try fewer or shorter words.`;
+  put($("#help-hits"), HELP.hits.length ? h("ul", {class: "help-hits", role: "listbox", "aria-label": "Help entries"},
+    HELP.hits.map((e, i) => h("li", {role: "none"},
+      h("button", {type: "button", role: "option", id: `help-hit-${i}`, tabindex: "-1", "aria-selected": "false",
+                   onclick: () => openHit(i)},
+        h("span", {class: "hit-title"}, marked(e.title, shown)),
+        e.crumb ? h("span", {class: "crumb"}, e.crumb) : null,
+        e.body ? h("span", {class: "snip"}, snippet(e, shown)) : null)))) : null);
+  pickHit(HELP.at);
+}
+
+function pickHit(i) {
+  HELP.at = i;
+  const input = $("#help-q");
+  document.querySelectorAll(".help-hits [role=option]").forEach((b, j) => b.setAttribute("aria-selected", j === i ? "true" : "false"));
+  const b = i >= 0 ? $(`#help-hit-${i}`) : null;
+  if (b) { input.setAttribute("aria-activedescendant", b.id); b.scrollIntoView({block: "nearest"}); }
+  else input.removeAttribute("aria-activedescendant");
+}
+
+function openHit(i) {
+  const e = HELP.hits[i];
+  if (!e) return;
+  pickHit(i);
+  go(`help/${e.id}`);
+}
+
+/** Scroll to an element of root (the help or the guide), opening what hides it, and make it blink. */
+function jumpIn(root, id) {
+  const el = document.getElementById(id);
+  if (!el || !root.contains(el)) return false;
+  for (let p = el.parentElement; p; p = p.parentElement) if (p.tagName === "DETAILS") p.open = true;
+  el.scrollIntoView({block: "start"});
+  const blink = el.classList.contains("entry") ? el : el.querySelector("h2, h3") || el;
+  blink.classList.remove("flash");
+  void blink.offsetWidth;  // restart the animation
+  blink.classList.add("flash");
+  return true;
+}
+const jumpHelp = id => jumpIn($("#help-doc"), id);
+
+function renderHelpToc() {
+  const link = (el, head) => h("a", {href: `#help/${el.id}`}, squash(el.querySelector(head)?.textContent));
+  put($("#help-toc-list"), [...$("#help-doc").querySelectorAll(".hsec[id]")].map(sec => {
+    const subs = [...sec.querySelectorAll(".hsub[id]")];
+    return h("li", {}, link(sec, "h2"), subs.length ? h("ol", {}, subs.map(sub => h("li", {}, link(sub, "h3")))) : null);
+  }));
+  if (matchMedia("(max-width: 980px)").matches) $("#help-toc").open = false;
+}
+
+/** The Help tab, at target (an id in it) or where it was left. */
+async function showHelp(target, stayed) {
+  try {
+    await loadHelp();
+  } catch (err) {
+    put($("#help-doc"), h("p", {class: "empty"}, `Can't load the help: ${err.message}. `,
+      h("button", {class: "btn small", type: "button", onclick: () => showHelp(target, stayed)}, "Try again")));
+    return;
+  }
+  if (S.tab !== "help") return;
+  if (target && jumpHelp(target)) { /* there */ }
+  else if (!stayed) window.scrollTo(0, target ? 0 : HELP.y);
+  if (HELP.focus) {
+    HELP.focus = false;
+    $("#help-q").focus({preventScroll: true});
+  }
+}
+
+$("#help-q").addEventListener("input", renderHelpHits);
+$("#help-q").addEventListener("keydown", e => {
+  const n = HELP.hits.length;
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    if (!n) return;
+    e.preventDefault();
+    pickHit(e.key === "ArrowDown" ? (HELP.at + 1) % n : (HELP.at - 1 + n) % n);
+  } else if (e.key === "Enter") {
+    e.preventDefault();
+    openHit(HELP.at);
+  } else if (e.key === "Escape") {
+    e.preventDefault();
+    if (e.currentTarget.value) { e.currentTarget.value = ""; renderHelpHits(); }
+    else e.currentTarget.blur();
+  }
+});
+// A link to where the page already is doesn't change the hash: jump again anyway.
+for (const tab of ["help", "guide"]) $(`#tab-${tab}`).addEventListener("click", e => {
+  const a = e.target.closest?.(`a[href^="#${tab}/"]`);
+  if (a && a.getAttribute("href") === location.hash) {
+    e.preventDefault();
+    jumpIn($(`#${tab}-doc`), location.hash.slice(tab.length + 2));
+  }
+});
+document.addEventListener("keydown", e => {
+  if (e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented || $("#detail").open
+      || e.target.closest?.("input, select, textarea, [contenteditable]")) return;
+  if (e.key === "?" || (e.key === "/" && S.tab === "help")) {
+    e.preventDefault();
+    if (S.tab === "help") { $("#help-q").focus(); $("#help-q").select(); }
+    else { HELP.focus = true; go("help"); }
+  }
+});
+
+// --- walkthrough -------------------------------------------------------------------------------------------
+// The Walkthrough tab's text is pipeline_guide.html (GET /api/guide), loaded the first time the tab opens; its
+// screenshots are pipeline_guide/<name>.webp (GET /guide/<name>.webp), made by pipeline_guide_shots.sh.
+const GUIDE = {loading: null, y: 0, steps: [], frame: 0};
+
+function loadGuide() {
+  GUIDE.loading ??= (async () => {
+    const {html} = await api("/api/guide");
+    const doc = $("#guide-doc");
+    putText(doc, html);
+    const steps = GUIDE.steps = [...doc.querySelectorAll(".gstep[id]")];
+    for (const [i, step] of steps.entries()) {
+      const head = step.querySelector("h2");
+      step.dataset.title = squash(head?.textContent);
+      head?.prepend(h("span", {class: "eyebrow"}, `Step ${i + 1} of ${steps.length}`));
+    }
+    for (const [i, step] of steps.entries()) {
+      const prev = steps[i - 1], next = steps[i + 1];
+      step.append(h("nav", {class: "gnav", "aria-label": `Around step ${i + 1}`},
+        prev ? h("a", {href: `#guide/${prev.id}`}, `← ${prev.dataset.title}`) : h("a", {href: "#guide/g-intro"}, "↑ The start"),
+        next ? h("a", {class: "next", href: `#guide/${next.id}`}, `Next: ${next.dataset.title} →`)
+             : h("a", {class: "next", href: "#help"}, "Next: the Help tab →")));
+    }
+    // the numbers of the callouts, as on the screenshots: from the list's start
+    for (const ol of doc.querySelectorAll("ol.callouts")) {
+      const start = Number(ol.getAttribute("start") || 1);
+      [...ol.children].forEach((li, i) => { li.dataset.n = start + i; });
+    }
+    for (const img of doc.querySelectorAll("figure.shot img")) {
+      const zoom = h("button", {class: "zoom", type: "button", title: "See it full size"});
+      img.replaceWith(zoom);
+      zoom.append(img);
+      zoom.addEventListener("click", () => zoomShot(img));
+    }
+    put($("#guide-toc-list"), steps.map((step, i) => h("li", {},
+      h("a", {href: `#guide/${step.id}`, "data-step": step.id}, h("span", {class: "n"}, i + 1), step.dataset.title))));
+    if (matchMedia("(max-width: 980px)").matches) $("#guide-toc").open = false;
+    markStep();
+  })().catch(err => { GUIDE.loading = null; throw err; });
+  return GUIDE.loading;
+}
+
+/** A screenshot at its full size, in the dialog. */
+function zoomShot(img) {
+  const width = Number(img.getAttribute("width")) || img.naturalWidth / 2;
+  dialog(img.closest(".gstep")?.dataset.title || "Walkthrough", img.alt,
+    h("div", {class: "zoomed"}, h("img", {src: img.getAttribute("src"), alt: img.alt, width,
+                                          height: img.getAttribute("height")})),
+    h("p", {class: "muted small"}, h("a", {href: img.getAttribute("src"), target: "_blank", rel: "noopener"},
+      "Open it in a new tab"), " (the browser can zoom it there)."));
+  $("#detail").classList.add("wide");
+}
+
+/** The step being read, highlighted in the list of steps. */
+function markStep() {
+  if (S.tab !== "guide" || !GUIDE.steps.length) return;
+  const line = innerHeight * 0.3;
+  let at = null;
+  for (const step of GUIDE.steps) if (step.getBoundingClientRect().top <= line) at = step.id;
+  if (innerHeight + scrollY >= document.documentElement.scrollHeight - 4) at = GUIDE.steps.at(-1).id;  // the end
+  for (const a of document.querySelectorAll("#guide-toc-list a")) {
+    a.classList.toggle("on", a.dataset.step === at);
+    if (a.dataset.step === at) a.setAttribute("aria-current", "step"); else a.removeAttribute("aria-current");
+  }
+}
+window.addEventListener("scroll", () => {
+  if (S.tab !== "guide" || GUIDE.frame) return;
+  GUIDE.frame = requestAnimationFrame(() => { GUIDE.frame = 0; markStep(); });
+}, {passive: true});
+
+/** The Walkthrough tab, at target (a step) or where it was left. */
+async function showGuide(target, stayed) {
+  try {
+    await loadGuide();
+  } catch (err) {
+    put($("#guide-doc"), h("p", {class: "empty"}, `Can't load the guide: ${err.message}. `,
+      h("button", {class: "btn small", type: "button", onclick: () => showGuide(target, stayed)}, "Try again")));
+    return;
+  }
+  if (S.tab !== "guide") return;
+  if (target && jumpIn($("#guide-doc"), target)) { /* there */ }
+  else if (!stayed) window.scrollTo(0, target ? 0 : GUIDE.y);
+  markStep();
+}
+
 // --- tabs --------------------------------------------------------------------------------------------------
 function go(hash) {
   if (location.hash === `#${hash}`) route(); else location.hash = hash;
 }
 
+const TABS = ["overview", "steps", "search", "sources", "guide", "help"];
+
 function route() {
-  const [tab, step] = location.hash.slice(1).split("/");
-  S.tab = ["overview", "steps", "search", "sources"].includes(tab) ? tab : "overview";
-  if (STEPS.includes(step)) S.step = step;
+  const [tab, sub] = location.hash.slice(1).split("/");
+  const before = S.tab;
+  S.tab = TABS.includes(tab) ? tab : "overview";
+  if (before === "help" && S.tab !== "help") HELP.y = window.scrollY;
+  if (before === "guide" && S.tab !== "guide") GUIDE.y = window.scrollY;
+  if (STEPS.includes(sub)) S.step = sub;
   for (const a of document.querySelectorAll(".tabs a")) {
     a.classList.toggle("on", a.dataset.tab === S.tab);
     if (a.dataset.tab === S.tab) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
   }
-  for (const t of ["overview", "steps", "search", "sources"]) $(`#tab-${t}`).hidden = t !== S.tab;
+  for (const t of TABS) $(`#tab-${t}`).hidden = t !== S.tab;
   $("main").classList.toggle("wide", S.tab === "search" || S.tab === "sources");
   if (S.tab === "overview") renderOverview();
   if (S.tab === "steps") renderSteps();
@@ -1785,6 +2308,10 @@ function route() {
     loadSourceIndex();
     if (!SRC.searched) runSourceSearch();
   }
+  if (S.tab === "help" || S.tab === "guide") {
+    if ($("#detail").open) $("#detail").close();  // a ? in a source's details: the help is behind the dialog
+    (S.tab === "help" ? showHelp : showGuide)(sub ? decodeURIComponent(sub) : "", before === S.tab);
+  }
 }
 
 $("#filter-form").addEventListener("submit", e => { e.preventDefault(); runSearch(); });
@@ -1793,7 +2320,7 @@ $("#refresh").addEventListener("click", loadStatus);
 window.addEventListener("hashchange", route);
 setInterval(() => {
   const auto = $("#auto").checked && !document.hidden;
-  if (auto && S.tab !== "search" && S.tab !== "sources") loadStatus();
+  if (auto && (S.tab === "overview" || S.tab === "steps")) loadStatus();
   else renderHeader();
   if (auto && S.tab === "sources") loadSourceIndex();
 }, 3000);
